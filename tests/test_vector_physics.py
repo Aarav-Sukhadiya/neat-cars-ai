@@ -109,3 +109,53 @@ class TestVectorPhysics(unittest.TestCase):
 
 if __name__ == '__main__':
     unittest.main()
+
+
+# ---------------------------------------------------------------------------
+# Regression: walls were only tested at each frame's end position and speed is
+# uncapped, so a car moving faster than (wall thickness + car size) per frame
+# jumped straight through thin walls.
+# ---------------------------------------------------------------------------
+
+import pytest  # noqa: E402
+
+
+def _car_before_wall(speed, wall_x=500, wall_w=20):
+    """One car heading +x whose front is 5px before a ``wall_w``-wide wall."""
+    H, W = 200, 1000
+    pixels = np.zeros((H, W), dtype=np.uint8)
+    pixels[:, wall_x:wall_x + wall_w] = 255
+    track = Track(W, H)
+    car = Car([wall_x - Car.CAR_SIZE_X - 5, 85], track)
+    car.angle = 0
+    car.speed = speed
+    return VectorizedPhysics([car], W, H, []), pixels
+
+
+@pytest.mark.parametrize("speed", [10, 25, 40, 60, 120, 500])
+def test_fast_car_cannot_pass_through_thin_wall(speed):
+    vp, pixels = _car_before_wall(speed)
+    vp.step(np.array([2]), pixels)        # accelerate straight at the wall
+    assert not vp.alive[0], f"car at {speed} px/frame passed through a 20px wall"
+
+
+def test_fast_car_in_open_space_survives():
+    vp, pixels = _car_before_wall(60)
+    pixels[:] = 0                         # no wall
+    for _ in range(5):
+        vp.step(np.array([2]), pixels)
+    assert vp.alive[0]
+
+
+def test_fast_car_near_but_parallel_to_wall_survives():
+    """The swept test must not over-detect: driving alongside a wall is fine."""
+    H, W = 200, 2000
+    pixels = np.zeros((H, W), dtype=np.uint8)
+    pixels[:60, :] = 255                  # wall above, car's top edge at y=70 (10px gap)
+    car = Car([100, 70], Track(W, H))
+    car.angle = 0
+    car.speed = 80
+    vp = VectorizedPhysics([car], W, H, [])
+    for _ in range(10):
+        vp.step(np.array([2]), pixels)
+    assert vp.alive[0]

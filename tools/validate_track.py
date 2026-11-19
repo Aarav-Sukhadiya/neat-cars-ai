@@ -34,7 +34,7 @@ LONG_FACTOR = 3.0          # checkpoint longer than this x the median is suspici
 def wall_map(path):
     surf = pygame.image.load(path)
     packed = pygame.surfarray.array3d(surf)          # (W, H, 3)
-    return (packed[:, :, 0] > 200).T                 # (H, W) True = wall
+    return (packed[:, :, 0] > Car.WALL_RED_THRESHOLD).T   # (H, W) True = wall
 
 
 def _segments_cross(a, b):

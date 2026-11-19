@@ -82,6 +82,25 @@ def load_track_entry(track_id: int):
     return tracks[keys[track_id]]
 
 
+def load_track(track_data: dict) -> Track:
+    """Load the visual image and the collision mask (``mask``, defaults to ``image``).
+
+    Collisions and sensors use the mask, exactly like training; only rendering uses
+    the visual image. Exits with a message if either image can't be loaded.
+    """
+    image_path = track_data["image"]
+    mask_path = track_data.get("mask", image_path)
+    try:
+        track_img = pygame.image.load(image_path)
+        mask_img = pygame.image.load(mask_path)
+    except (pygame.error, FileNotFoundError) as e:
+        sys.exit(f"Error loading track image '{image_path}' / mask '{mask_path}': {e}")
+    track = Track(*track_img.get_size())
+    track.surface.blit(track_img, (0, 0))
+    track.mask_surface.blit(mask_img, (0, 0))
+    return track
+
+
 def track_help() -> str:
     try:
         with open(TRACK_CONFIG_PATH, "r") as f:
@@ -98,7 +117,6 @@ def main():
     args = parser.parse_args()
 
     track_data = load_track_entry(args.track)
-    track_img_path = track_data["image"]
     start_pos = track_data.get("start_pos", [200, 200])
     start_angle = track_data.get("start_angle", 0)
     checkpoints_path = track_data.get("checkpoints")
@@ -111,14 +129,9 @@ def main():
     pygame.display.set_caption("Neat Cars - Manual Driving Mode")
     clock = pygame.time.Clock()
 
-    try:
-        track_img = pygame.image.load(track_img_path).convert()
-    except Exception as e:
-        sys.exit(f"Error loading track image: {e}")
-    track_w, track_h = track_img.get_width(), track_img.get_height()
-
-    track = Track(track_w, track_h)
-    track.surface.blit(track_img, (0, 0))
+    track = load_track(track_data)
+    track.surface = track.surface.convert()   # faster blits once a display exists
+    track_w, track_h = track.width, track.height
 
     minimap = Minimap(SIDEBAR_WIDTH - 40, (SIDEBAR_WIDTH - 40) * (track_h / track_w), track_w, track_h)
     minimap.set_track_surface(track.surface)
@@ -167,7 +180,7 @@ def main():
         keys = pygame.key.get_pressed()
         if car.alive:
             car.handle_input(keys)
-            car.update(track.surface)
+            car.update(track.mask_surface)
 
         screen.fill((15, 15, 20))
 

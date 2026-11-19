@@ -23,6 +23,12 @@ CHECKPOINT_REWARD = 1000.0       # base reward for crossing a checkpoint
 CHECKPOINT_TIME_BONUS = 500.0    # bonus, minus frames taken since the previous checkpoint
 STARVATION_FRAMES = 300          # die if no checkpoint is crossed for this many frames
 
+# Swept collision: a car moving more than this per frame also has its corners tested at
+# evenly spaced points along the frame's path (at most this far apart), so fast cars
+# can't jump over walls. Equal to Car.MINIMUM_SPEED, so cars at minimum speed are
+# tested exactly as before (end position only). Walls must be at least this thick.
+COLLISION_SUBSTEP_PX = 10.0
+
 
 class VectorizedPhysics:
     def __init__(self, cars, track_width, track_height, checkpoints):
@@ -118,17 +124,20 @@ class VectorizedPhysics:
 
         # Collision: test the 4 rotated corners of the car's box against the wall map.
         # Leaving the track image counts as a crash (as in Car.check_collision).
-        hit_wall = np.zeros(self.num_cars, dtype=bool)
-        for dx, dy in zip(self._corners_dx, self._corners_dy):
-            corner_x = self.cx + dx * cos_a - dy * sin_a
-            corner_y = self.cy + dx * sin_a + dy * cos_a
+        hit_wall = self._corners_hit(self.cx, self.cy, cos_a, sin_a, track_pixels)
 
-            off_map = ((corner_x < 0) | (corner_x >= self.track_width) |
-                       (corner_y < 0) | (corner_y >= self.track_height))
-            cx_int = np.clip(corner_x.astype(np.int32), 0, self.track_width - 1)
-            cy_int = np.clip(corner_y.astype(np.int32), 0, self.track_height - 1)
-
-            hit_wall |= off_map | (track_pixels[cy_int, cx_int] == 255)
+        # Swept test for fast cars: also check intermediate positions along this frame's
+        # path, so a car can't skip over (or end up straddling) a wall.
+        n_sub = np.ceil(self.speed / COLLISION_SUBSTEP_PX).astype(np.int32)
+        n_max = int(n_sub[alive_mask].max()) if np.any(alive_mask) else 1
+        for k in range(1, n_max):
+            idx = np.flatnonzero(alive_mask & ~hit_wall & (n_sub > k))
+            if len(idx) == 0:
+                break
+            frac = (k / n_sub[idx]).astype(np.float32)
+            mid_cx = old_cx[idx] + (self.cx[idx] - old_cx[idx]) * frac
+            mid_cy = old_cy[idx] + (self.cy[idx] - old_cy[idx]) * frac
+            hit_wall[idx] |= self._corners_hit(mid_cx, mid_cy, cos_a[idx], sin_a[idx], track_pixels)
 
         self.alive[alive_mask & hit_wall] = False
 
@@ -153,6 +162,21 @@ class VectorizedPhysics:
             self.frames_since_cp[alive_mask] += 1
             starved = self.frames_since_cp > STARVATION_FRAMES
             self.alive[alive_mask & starved] = False
+
+    def _corners_hit(self, cx, cy, cos_a, sin_a, track_pixels):
+        """Whether any of the 4 rotated box corners around (cx, cy) is a wall or off the map."""
+        hit = np.zeros(len(cx), dtype=bool)
+        for dx, dy in zip(self._corners_dx, self._corners_dy):
+            corner_x = cx + dx * cos_a - dy * sin_a
+            corner_y = cy + dx * sin_a + dy * cos_a
+
+            off_map = ((corner_x < 0) | (corner_x >= self.track_width) |
+                       (corner_y < 0) | (corner_y >= self.track_height))
+            cx_int = np.clip(corner_x.astype(np.int32), 0, self.track_width - 1)
+            cy_int = np.clip(corner_y.astype(np.int32), 0, self.track_height - 1)
+
+            hit |= off_map | (track_pixels[cy_int, cx_int] == 255)
+        return hit
 
     def update_fitness(self):
         """Update ``max_fitness`` (the NEAT fitness) for every car still alive.

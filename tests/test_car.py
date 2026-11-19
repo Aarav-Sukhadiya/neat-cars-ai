@@ -105,3 +105,65 @@ class TestCarPhysics(unittest.TestCase):
         
 if __name__ == '__main__':
     unittest.main()
+
+
+# ---------------------------------------------------------------------------
+# Regression: the scalar Car (manual mode) only treated exact white as wall, while
+# training uses "red channel > 200". On track 3, 86% of the wall pixels are not pure
+# white, so `play.py --crash` could drive straight through them.
+# ---------------------------------------------------------------------------
+
+import pytest  # noqa: E402
+
+
+@pytest.mark.parametrize("color, is_wall", [
+    ((255, 255, 255), True),
+    ((255, 0, 0), True),        # red obstacles
+    ((230, 230, 230), True),    # off-white (anti-aliased / imported tracks)
+    ((201, 0, 0), True),
+    ((200, 200, 200), False),   # grey road
+    ((0, 0, 255), False),       # blue road
+    ((0, 0, 0), False),
+])
+def test_collision_uses_training_wall_rule(color, is_wall):
+    pygame.init()
+    surf = pygame.Surface((200, 200))
+    surf.fill(color)
+    car = Car([85, 85], MockTrack(200, 200))
+    car.refresh_corners_positions()
+    assert car.check_collision(surf) is is_wall
+    assert car.alive is (not is_wall)
+
+
+def test_sensor_stops_at_non_white_wall():
+    pygame.init()
+    surf = pygame.Surface((1000, 200))
+    surf.fill((0, 0, 0))
+    pygame.draw.rect(surf, (230, 30, 30), (300, 0, 20, 200))   # reddish wall at x=300
+    car = Car([85, 85], MockTrack(1000, 200))                   # centre (100, 100)
+    car.angle = 0
+    car.check_sensor(0, surf)
+    (hit_x, _), distance = car.sensors[-1]
+    assert hit_x == 300
+    assert distance == 200
+
+
+def test_play_load_track_uses_collision_mask(tmp_path):
+    """Regression: manual mode ignored the track's ``mask`` and collided with the visual image."""
+    import importlib.util
+    spec = importlib.util.spec_from_file_location("play", "play.py")
+    play = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(play)
+
+    pygame.init()
+    visual = pygame.Surface((100, 100)); visual.fill((255, 0, 0))   # red decoration
+    mask = pygame.Surface((100, 100)); mask.fill((0, 0, 0))         # ...that is road
+    pygame.image.save(visual, str(tmp_path / "v.bmp"))
+    pygame.image.save(mask, str(tmp_path / "m.bmp"))
+
+    track = play.load_track({"image": str(tmp_path / "v.bmp"), "mask": str(tmp_path / "m.bmp")})
+    assert track.surface.get_at((50, 50))[:3] == (255, 0, 0)
+    assert track.mask_surface.get_at((50, 50))[:3] == (0, 0, 0)
+
+    no_mask = play.load_track({"image": str(tmp_path / "v.bmp")})
+    assert no_mask.mask_surface.get_at((50, 50))[:3] == (255, 0, 0)   # defaults to the image

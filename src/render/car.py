@@ -33,7 +33,9 @@ class Car:
     DEFAULT_SPEED = 10
     DEFAULT_ANGLE = 0
 
-    COLLISION_SURFACE_COLOR = Color.WHITE
+    # Wall rule shared by training, manual mode and the tools: a pixel is a wall when
+    # its red channel is above this (so white and red are walls; black, grey, blue are road).
+    WALL_RED_THRESHOLD = 200
 
     # Sensor ray directions relative to the car heading (degrees). These are the
     # network's 7 inputs, in order. Shared with the GPU raycaster.
@@ -100,6 +102,11 @@ class Car:
                 pygame.draw.line(screen, Color.GREEN, shifted_center, hit, 2)
                 pygame.draw.circle(screen, Color.RED, hit, 4)
 
+    @staticmethod
+    def is_wall(track: pygame.Surface, x: int, y: int) -> bool:
+        """True if pixel (x, y) of the collision surface is a wall (see ``WALL_RED_THRESHOLD``)."""
+        return track.get_at((x, y))[0] > Car.WALL_RED_THRESHOLD
+
     def check_collision(self, track: pygame.Surface) -> bool:
         """Kill the car if any corner is off the track surface or on a wall pixel."""
         track_x = track.get_width()
@@ -109,7 +116,7 @@ class Car:
                 self.alive = False
                 return True
 
-            elif track.get_at((int(point[0]), int(point[1]))) == Car.COLLISION_SURFACE_COLOR:
+            elif Car.is_wall(track, int(point[0]), int(point[1])):
                 self.alive = False
                 return True
 
@@ -134,7 +141,7 @@ class Car:
 
         Args:
             degree: Sensor angle relative to the car's heading.
-            track: Surface whose ``COLLISION_SURFACE_COLOR`` pixels are walls.
+            track: Collision surface (walls as defined by :meth:`is_wall`).
         """
         radians = math.radians(360 - (self.angle + degree))
         cos = math.cos(radians)
@@ -145,7 +152,7 @@ class Car:
         track_x = track.get_width()
         track_y = track.get_height()
 
-        while 0 < x < track_x and 0 < y < track_y and track.get_at((x, y)) != Car.COLLISION_SURFACE_COLOR:
+        while 0 < x < track_x and 0 < y < track_y and not Car.is_wall(track, x, y):
             x = int(self.center[0] + cos * length)
             y = int(self.center[1] + sin * length)
 

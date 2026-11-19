@@ -45,6 +45,21 @@ class TorchBackend:
 BACKENDS = {"torch": TorchBackend, "neat": NeatBackend}
 
 
+def load_brain(path: str, index: int = 0):
+    """``(genome, fitness)`` from a brain file: one pickled genome (``best_car_brain.pkl``,
+    ``tools/edit_brain.py`` output) or a Hall of Fame list of ``(fitness, genome)``, best first
+    (``index`` picks the entry)."""
+    import pickle
+    with open(path, "rb") as f:
+        obj = pickle.load(f)
+    if isinstance(obj, list):
+        if not 0 <= index < len(obj):
+            raise ValueError(f"'{path}' has {len(obj)} entries; the index must be 0-{len(obj) - 1}.")
+        fitness, genome = obj[index]
+        return genome, fitness
+    return obj, obj.fitness
+
+
 def available_backends() -> List[str]:
     return ["torch", "neat"] if importlib.util.find_spec("torch") else ["neat"]
 

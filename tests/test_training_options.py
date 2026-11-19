@@ -268,3 +268,51 @@ def test_a_one_track_specialist_does_not_beat_an_all_rounder(workdir, capsys):
     all_rounder = (np.array([0.8 * sa.lap_scale]), np.array([0.8 * sb.lap_scale]))
     score = lambda pair: engine._combine_track_fitness(list(pair))[0]
     assert score(all_rounder) > score(specialist)
+
+
+# ---------------------------------------------------------------------------
+# Reference car: a fixed brain driven next to the population, never part of it
+# ---------------------------------------------------------------------------
+
+def test_reference_brain_is_driven_but_never_changes_the_population(workdir, capsys):
+    import copy
+    import pickle
+    from src.render.displays import Frame, TerminalDisplay
+
+    pop, _ = _population(8)
+    reference = copy.deepcopy(next(iter(pop.population.values())))
+    reference.fitness = None
+    (workdir / "ref.pkl").write_bytes(pickle.dumps(reference))
+
+    def generation(reference_brain):
+        engine = Engine(NEAT_CONFIG, False, 1, headless=True, train_track_ids=[0, 1],
+                        reference_brain=reference_brain, data_dir=f"data_{reference_brain is None}")
+        p, config = _population(8)                    # seeded: the same genomes both times
+        engine.population = p
+        genomes = list(p.population.items())
+        engine.run_simulation(genomes, config)
+        return engine, [g.fitness for _, g in genomes]
+
+    plain, plain_fits = generation(None)
+    with_ref, ref_fits = generation(str(workdir / "ref.pkl"))
+    capsys.readouterr()
+    assert plain.last_reference is None
+    assert ref_fits == plain_fits                                    # population untouched
+    tracks = with_ref.last_reference["tracks"]
+    assert with_ref.last_reference["gen"] == 1 and list(tracks) == ["a", "b"]
+    assert {"laps", "survived", "best_laps", "best_survived", "fitness", "best_fitness"} <= set(tracks["a"])
+    assert pickle.loads((workdir / "ref.pkl").read_bytes()).fitness is None   # the file is never modified
+
+    class _FakeFrame:      # enough of a Frame for the dashboard text
+        pass
+    frame = _FakeFrame()
+    frame.car_ai = type("C", (), {"cars": [0], "remaining_cars": 0, "best_fitness": 0.0, "best_index": -1,
+                                  "vector_physics": type("V", (), {"alive": np.zeros(1, bool),
+                                                                   "speed": np.zeros(1)})()})()
+    frame.frames_left, frame.max_frames, frame.median_fitness = 0, 1, 0.0
+    assert "REFERENCE CAR (ref.pkl" in TerminalDisplay(with_ref).render(frame)
+
+
+def test_missing_reference_brain_is_a_clear_error(workdir):
+    with pytest.raises(FileNotFoundError):
+        Engine(NEAT_CONFIG, False, 1, headless=True, reference_brain="nope.pkl")

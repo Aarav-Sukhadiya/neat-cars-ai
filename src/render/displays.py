@@ -105,6 +105,12 @@ class TerminalDisplay(EpisodeObserver):
             bar,
         ]
         m = e.memory
+        if e.last_reference:
+            lines += [f" REFERENCE CAR ({os.path.basename(e.reference_path)}, Gen {e.last_reference['gen']})", bar]
+            lines += [f" {t['name'][:20]:20s}: {t['laps']:5.2f} laps {'survived' if t['survived'] else 'crashed '}"
+                      f" | best evolved {t['best_laps']:5.2f} {'survived' if t['best_survived'] else 'crashed'}"
+                      for t in e.last_reference["tracks"].values()]
+            lines += [bar]
         if m.prev_gen:
             p = m.prev_gen
             lines += [

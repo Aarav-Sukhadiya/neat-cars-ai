@@ -53,6 +53,7 @@ Run `python main.py` with any of these flags. `python main.py --help` lists the 
 | `--normalize-inputs` | Networks see sensor distance ÷ 1920 instead of raw pixels, and ties between outputs are broken at random. Uses its own Hall of Fame (old brains are not compatible). |
 | `--random-start` | Each generation, cars start just behind a random checkpoint of each track (the same one for the whole population). |
 | `--seed <n>` | Seed for `--random-start` and tie-breaking. |
+| `--reference-brain <pkl>` | Drive this brain (e.g. `data/edited/fixed_brain.pkl`) every generation, unchanged, on each training track next to the generation's best car, as a fixed yardstick. It is never part of the population and doesn't affect training. |
 
 | ID | Track | Episode length | Notes |
 | --- | --- | --- | --- |

@@ -36,6 +36,7 @@ import neat
 import numpy as np
 import pygame
 
+from src.ai.brain import load_brain
 from src.ai.episode import EpisodeResult, StartPose, run_episode
 from src.ai.run_memory import (STAGNATION_GENERATIONS, RunMemory, StagnationTermination,  # noqa: F401
                                SuccessTermination)
@@ -68,7 +69,7 @@ class Engine:
                  train_track_ids: Optional[List[int]] = None, eval_track_ids: Optional[List[int]] = None,
                  eval_every: int = 5, normalize_inputs: bool = False, random_start: bool = False,
                  seed: Optional[int] = None, track_config_path: str = TRACK_CONFIG_PATH,
-                 data_dir: str = "data"):
+                 data_dir: str = "data", reference_brain: Optional[str] = None):
         """
         Args:
             neat_config_path: Path to the neat-python config file.
@@ -90,6 +91,9 @@ class Engine:
                 checkpoint (the same one for the whole population).
             seed: Seed for random starts and tie-breaking (None = unpredictable).
             track_config_path: The track catalog to load tracks from.
+            reference_brain: A brain file (e.g. ``data/edited/fixed_brain.pkl``) driven every
+                generation, unchanged, on each training track from the population's start
+                pose, as a fixed yardstick. Never part of the population; always raw inputs.
             data_dir: Where the run's files go (Hall of Fame, best brain, validation log,
                 NEAT checkpoints); see :mod:`src.ai.run_memory`.
 
@@ -128,6 +132,9 @@ class Engine:
         self.eval_every = max(1, int(eval_every))
         self.rng = np.random.default_rng(seed)
         self.last_eval = None             # latest held-out results: {track key: {...}}
+        self.reference = load_brain(reference_brain)[0] if reference_brain else None
+        self.reference_path = reference_brain
+        self.last_reference = None        # {"gen": n, "tracks": {key: {laps, survived, ...}}}
         self.current_episode = None       # (index, count, LoadedTrack) of the running episode
         self.generation = 0               # generation being simulated (1-based)
 
@@ -271,11 +278,12 @@ class Engine:
             genomes = self._inject_hall_of_fame(config)
         gen = self.generation = self.population.generation + 1
 
-        results = []
+        results, starts = [], []
         n_tracks = len(self.train_specs)
         for i, spec in enumerate(self.train_specs):
             self.current_episode = (i, n_tracks, spec)
-            results.append(self._run_episode(genomes, config, spec, self._episode_start(spec)))
+            starts.append(self._episode_start(spec))
+            results.append(self._run_episode(genomes, config, spec, starts[-1]))
         self.current_episode = None
 
         if n_tracks == 1:
@@ -299,6 +307,8 @@ class Engine:
 
         if self.eval_specs and (gen == 1 or gen % self.eval_every == 0):
             self._evaluate(genomes, config, gen)
+        if self.reference is not None:
+            self._drive_reference(config, gen, starts, results, best_i)
 
         self.memory.end_generation(gen, genomes, survived, best_avg_speed, peak_median)
 
@@ -356,6 +366,27 @@ class Engine:
                 return StartPose([cx - Car.CAR_SIZE_X / 2, cy - Car.CAR_SIZE_Y / 2], angle,
                                  list(cps[k:]) + list(cps[:k]))
         return StartPose.of(spec)
+
+    def _drive_reference(self, config: neat.Config, gen: int, starts, results, best_i: int) -> None:
+        """Drive the reference brain alone on each training track from this generation's start
+        pose, next to the generation's fittest car (laps, survived)."""
+        tracks = {}
+        for spec, start, r in zip(self.train_specs, starts, results):
+            ref = run_episode([(-1, copy.deepcopy(self.reference))], config, spec, start,
+                              observer=None if self.HEADLESS else EventPump(self))
+            n_cp = max(1, len(spec.checkpoints))
+            tracks[spec.key] = dict(
+                name=spec.name,
+                laps=float(ref.cp_index[0]) / n_cp, survived=bool(ref.alive[0]),
+                best_laps=float(r.cp_index[best_i]) / n_cp, best_survived=bool(r.alive[best_i]),
+                fitness=float(ref.fitness[0]) / spec.lap_scale,
+                best_fitness=float(r.fitness[best_i]) / spec.lap_scale)
+        self.last_reference = {"gen": gen, "tracks": tracks}
+        if not self.HEADLESS:
+            print(f"[reference, gen {gen}] " + "; ".join(
+                f"{t['name']}: reference {t['laps']:.2f} laps{'' if t['survived'] else ' (crashed)'}, "
+                f"best evolved {t['best_laps']:.2f}{'' if t['best_survived'] else ' (crashed)'}"
+                for t in tracks.values()))
 
     def _evaluate(self, genomes: List, config: neat.Config, gen: int) -> None:
         """Drive the generation's top genomes on every held-out track (copies: fitness of

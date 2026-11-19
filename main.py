@@ -2,7 +2,7 @@
 
     python main.py [--track ID | --tracks IDS] [--headless | --visual] [--infinite]
                    [--target-survival PCT] [--eval-tracks IDS [--eval-every N]]
-                   [--normalize-inputs] [--random-start] [--seed N]
+                   [--normalize-inputs] [--random-start] [--seed N] [--reference-brain PKL]
 
 Generalisation example: train on the generated tracks, watch two held-out tracks:
 
@@ -60,6 +60,9 @@ def main() -> None:
                              "random (own Hall of Fame; existing brains are not compatible).")
     parser.add_argument('--random-start', action='store_true',
                         help="Each generation, start behind a random checkpoint of each track.")
+    parser.add_argument('--reference-brain', default=None, metavar="PKL",
+                        help="Drive this brain (e.g. data/edited/fixed_brain.pkl) every generation, unchanged, "
+                             "on each training track as a fixed yardstick next to the best evolved car.")
     parser.add_argument('--seed', type=int, default=None,
                         help="Seed for --random-start and tie-breaking.")
     args = parser.parse_args()
@@ -71,8 +74,8 @@ def main() -> None:
                         track_id=args.track, infinite=args.infinite, target_survival=args.target_survival,
                         train_track_ids=args.tracks, eval_track_ids=args.eval_tracks,
                         eval_every=args.eval_every, normalize_inputs=args.normalize_inputs,
-                        random_start=args.random_start, seed=args.seed)
-    except (ValueError, RuntimeError) as e:
+                        random_start=args.random_start, seed=args.seed, reference_brain=args.reference_brain)
+    except (ValueError, RuntimeError, OSError) as e:
         sys.exit(f"Error: {e}")
     engine.run()
 

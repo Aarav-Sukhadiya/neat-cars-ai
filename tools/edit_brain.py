@@ -58,14 +58,11 @@ def node_key(name: str) -> int:
 
 def load_brain(path: str, index: int = 0):
     """``(genome, fitness)`` from a single-genome file or a Hall-of-Fame list."""
-    with open(path, "rb") as f:
-        obj = pickle.load(f)
-    if isinstance(obj, list):
-        if not 0 <= index < len(obj):
-            raise SystemExit(f"'{path}' has {len(obj)} entries; --index must be 0-{len(obj) - 1}.")
-        fitness, genome = obj[index]
-        return genome, fitness
-    return obj, obj.fitness
+    from src.ai.brain import load_brain as _load
+    try:
+        return _load(path, index)
+    except ValueError as e:
+        raise SystemExit(str(e))
 
 
 def describe(genome) -> str:

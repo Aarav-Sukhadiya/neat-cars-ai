@@ -135,6 +135,11 @@ All off by default; then a generation is exactly the classic single-track episod
   the 40 px ahead are clear), and rotates the checkpoint list so *k* comes first.
 * The Hall of Fame file is per *run key*: the training track keys joined by `+`, plus
   `__norm` with normalised inputs, so incompatible brains and fitness scales never mix.
+* **Reference car** (`--reference-brain`): after the generation's episodes, `_drive_reference`
+  drives the given brain (unchanged, raw inputs) alone on each training track from the same
+  start pose the population used, and reports its laps / survival next to the generation's
+  fittest car (`last_reference`; terminal dashboard, or a printed line in GUI mode). It runs
+  in its own episode, so it can't change the population's fitness or episode length.
 
 ## NEAT configuration highlights (`config/neat_config.ini`)
 

@@ -89,3 +89,80 @@ def checkpoints_along(points: Sequence, spacing: float, road: Optional[np.ndarra
         if normal is not None:
             cps.append(checkpoint_across(p1, normal, road, half_width, limit))
     return cps
+
+
+# ---------------------------------------------------------------------------
+# Closed loops (evenly spaced centreline samples)
+# ---------------------------------------------------------------------------
+
+def resample_loop(points, step: float):
+    """Closed polyline -> ``(points every step px of arc length, loop length)``, first point kept."""
+    pts = np.asarray(points, dtype=np.float64)
+    pts = np.vstack([pts, pts[:1]])
+    seg = np.hypot(*np.diff(pts, axis=0).T)
+    s = np.concatenate([[0.0], np.cumsum(seg)])
+    total = s[-1]
+    targets = np.arange(0.0, total, step)
+    x = np.interp(targets, s, pts[:, 0])
+    y = np.interp(targets, s, pts[:, 1])
+    return np.stack([x, y], axis=1), total
+
+
+def loop_normals(c: np.ndarray) -> np.ndarray:
+    """Unit left-hand normals of a closed polyline (perpendicular to the direction of travel)."""
+    t = np.roll(c, -1, axis=0) - np.roll(c, 1, axis=0)
+    t /= np.hypot(*t.T)[:, None]
+    return np.stack([-t[:, 1], t[:, 0]], axis=1)
+
+
+def checkpoints_around_loop(c: np.ndarray, road: np.ndarray, step: float, spacing: float,
+                            first_at: float) -> List[List[int]]:
+    """Wall-to-wall checkpoints around a closed centreline ``c`` (samples ``step`` px apart,
+    starting at the spawn point): the first ``first_at`` px ahead, then every ``spacing`` px,
+    leaving the last ``spacing / 2`` px before the spawn point clear."""
+    n = len(c)
+    normals = loop_normals(c)
+    first = int(round(first_at / step))
+    every = int(round(spacing / step))
+    last = n - int(round(spacing / 2 / step))
+    return [checkpoint_across(c[i], normals[i], road) for i in range(first, last, every)]
+
+
+def trace_loop(road: np.ndarray, start, heading: float, step: float = 5.0,
+               max_length: float = 200_000.0) -> List[Tuple[float, float]]:
+    """Follow a closed road from ``start`` (heading ``heading`` degrees) back to ``start``.
+
+    Every ``step`` px: move forward, re-centre between the two road edges, and take the
+    direction actually moved (over the last few points) as the new heading, so the path
+    bends with the road. Returns the centreline points; raises ValueError if it leaves
+    the road or doesn't come back to the start.
+    """
+    x, y = float(start[0]), float(start[1])
+    h = math.radians(360 - float(heading))
+    dx, dy = math.cos(h), math.sin(h)
+
+    def recentre(px, py, ux, uy):
+        nx, ny = -uy, ux
+        left = ray_to_road_edge(road, px, py, nx, ny, 400)
+        right = ray_to_road_edge(road, px, py, -nx, -ny, 400)
+        shift = (left - right) / 2
+        return px + nx * shift, py + ny * shift, (left + right) / 2
+
+    x, y, half_width = recentre(x, y, dx, dy)
+    pts = [(x, y)]
+    close_px = max(2 * step, 0.75 * half_width)     # back across the start's cross-section
+    travelled = 0.0
+    while travelled < max_length:
+        x, y, _ = recentre(x + dx * step, y + dy * step, dx, dy)
+        inside = 0 <= int(x) < road.shape[1] and 0 <= int(y) < road.shape[0]
+        if not inside or not road[int(y), int(x)]:
+            raise ValueError(f"lost the road at ({x:.0f}, {y:.0f})")
+        pts.append((x, y))
+        travelled += step
+        bx, by = pts[max(0, len(pts) - 4)]           # heading = direction over the last 3 steps
+        length = math.hypot(x - bx, y - by)
+        if length > 0:
+            dx, dy = (x - bx) / length, (y - by) / length
+        if travelled > 4 * close_px + 20 * step and math.hypot(x - pts[0][0], y - pts[0][1]) < close_px:
+            return pts[:-1]
+    raise ValueError("the road did not lead back to the start")

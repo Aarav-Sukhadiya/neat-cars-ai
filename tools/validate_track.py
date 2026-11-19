@@ -9,8 +9,11 @@ rule (red channel > 200 on the mask) and the same defaults apply. Checks:
   * the start pose does not overlap a wall, and the road ahead is not blocked
   * gaps between consecutive checkpoint midpoints (large gaps starve cars,
     which die after 300 frames without a checkpoint)
-  * checkpoint midpoints on a wall, abnormally long checkpoints, and consecutive
-    checkpoints that cross each other (usually checkpoints laid ALONG the road)
+  * checkpoints with no road under them, or whose midpoint is on a wall with road on
+    one side only (misplaced); a checkpoint through an obstacle in the road (road on
+    both sides of it) is fine and only noted
+  * abnormally long checkpoints, and consecutive checkpoints that cross each other
+    (usually checkpoints laid ALONG the road)
 
 Exit code is 1 if any ERROR was found.
 """
@@ -44,7 +47,24 @@ def _is_wall(wall, x, y):
     return not (0 <= x < w and 0 <= y < h) or bool(wall[int(y), int(x)])
 
 
-def validate(key, entry):
+def checkpoint_road(wall, cp):
+    """How a checkpoint sits on the road: ``"road"`` (midpoint on road), ``"obstacle"``
+    (midpoint on a wall with road on both sides of it, e.g. a round obstacle in the road),
+    ``"one-sided"`` (midpoint on a wall, road on one side only) or ``"no-road"``."""
+    n = max(2, int(math.hypot(cp[2] - cp[0], cp[3] - cp[1])) + 1)
+    on_wall = [_is_wall(wall, cp[0] + (cp[2] - cp[0]) * t, cp[1] + (cp[3] - cp[1]) * t)
+               for t in np.linspace(0.0, 1.0, n)]
+    if all(on_wall):
+        return "no-road"
+    mid = n // 2
+    if not on_wall[mid]:
+        return "road"
+    return "obstacle" if not all(on_wall[:mid]) and not all(on_wall[mid:]) else "one-sided"
+
+
+def validate(key, entry, notes=None):
+    """``(errors, warnings)`` for one track entry; informational findings go to ``notes``."""
+    notes = [] if notes is None else notes
     errors, warnings = [], []
     try:
         loaded = load_entry(key, entry)
@@ -80,8 +100,14 @@ def validate(key, entry):
         gap = math.hypot(mids[j][0] - mids[i][0], mids[j][1] - mids[i][1])
         if gap > MAX_GAP:
             errors.append(f"gap {i}->{j} is {gap:.0f}px (> {MAX_GAP})")
-        if _is_wall(wall, *mids[i]):
-            warnings.append(f"checkpoint {i} midpoint {tuple(int(v) for v in mids[i])} is on a wall")
+        where = checkpoint_road(wall, cps[i])
+        mid = tuple(int(v) for v in mids[i])
+        if where == "no-road":
+            warnings.append(f"checkpoint {i} at {mid} has no road under it")
+        elif where == "one-sided":
+            warnings.append(f"checkpoint {i} midpoint {mid} is on a wall, with road on one side only")
+        elif where == "obstacle":
+            notes.append(f"checkpoint {i} passes through an obstacle in the road at {mid}")
         if lengths[i] > LONG_FACTOR * median_len:
             warnings.append(f"checkpoint {i} is {lengths[i]:.0f}px long (median {median_len:.0f}px)")
         if n > 2 and _segments_cross(cps[i], cps[j]):
@@ -106,7 +132,8 @@ def main(argv):
     any_error = False
     for i in ids:
         key = keys[i]
-        errors, warnings = validate(key, tracks[key])
+        notes = []
+        errors, warnings = validate(key, tracks[key], notes)
         status = "FAIL" if errors else ("WARN" if warnings else "OK")
         print(f"[{status}] track {i}: {tracks[key].get('name', key)} ({key})")
         for e in errors:
@@ -115,6 +142,8 @@ def main(argv):
             print(f"    warn:  {w}")
         if len(warnings) > 15:
             print(f"    ... and {len(warnings) - 15} more warnings")
+        for n in notes:
+            print(f"    note:  {n}")
         any_error |= bool(errors)
     return 1 if any_error else 0
 

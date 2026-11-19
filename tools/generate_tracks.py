@@ -39,7 +39,8 @@ import zlib
 import numpy as np
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
-from src.track_geometry import checkpoint_across, heading_deg  # noqa: E402
+from src.track_geometry import (checkpoints_around_loop, heading_deg, loop_normals,  # noqa: E402
+                                resample_loop)
 from src.tracks import register_track  # noqa: E402
 
 STEP = 5.0                   # px between centreline samples
@@ -71,19 +72,6 @@ PRESETS = {
 # Geometry
 # ---------------------------------------------------------------------------
 
-def _resample(points, step):
-    """Closed polyline -> points every ``step`` px of arc length (first point kept)."""
-    pts = np.asarray(points, dtype=np.float64)
-    pts = np.vstack([pts, pts[:1]])
-    seg = np.hypot(*np.diff(pts, axis=0).T)
-    s = np.concatenate([[0.0], np.cumsum(seg)])
-    total = s[-1]
-    targets = np.arange(0.0, total, step)
-    x = np.interp(targets, s, pts[:, 0])
-    y = np.interp(targets, s, pts[:, 1])
-    return np.stack([x, y], axis=1), total
-
-
 def _curvature_radius(c, stencil=6):
     """Radius of curvature at each point of a closed, evenly spaced polyline.
 
@@ -99,13 +87,6 @@ def _curvature_radius(c, stencil=6):
     with np.errstate(divide="ignore", invalid="ignore"):
         r = a * b * d / (2.0 * cross)
     return np.where(cross < 1e-9, np.inf, r)
-
-
-def _normals(c):
-    """Unit left-hand normals of a closed polyline (perpendicular to the direction of travel)."""
-    t = np.roll(c, -1, axis=0) - np.roll(c, 1, axis=0)
-    t /= np.hypot(*t.T)[:, None]
-    return np.stack([-t[:, 1], t[:, 0]], axis=1)
 
 
 def _min_clearance(c, half_width_max):
@@ -138,7 +119,7 @@ def random_centreline(rng, preset, size):
     if rng.random() < 0.5:
         pts = pts[::-1]                                 # clockwise or counter-clockwise
 
-    c, length = _resample(pts, STEP)
+    c, length = resample_loop(pts, STEP)
     hw_max = preset["half_width"][1]
     if c.min() < hw_max + MARGIN_PX or c.max() > size - hw_max - MARGIN_PX:
         return None
@@ -184,15 +165,7 @@ def rasterize_road(c, half_widths, size):
 
 def place_checkpoints(c, road):
     """Wall-to-wall checkpoint segments every CHECKPOINT_SPACING px, in driving order."""
-    n = len(c)
-    normals = _normals(c)
-    first = int(round(FIRST_CHECKPOINT_AT / STEP))
-    every = int(round(CHECKPOINT_SPACING / STEP))
-    last = n - int(round(CHECKPOINT_SPACING / 2 / STEP))  # leave the start area clear
-    cps = []
-    for i in range(first, last, every):
-        cps.append(checkpoint_across(c[i], normals[i], road))
-    return cps
+    return checkpoints_around_loop(c, road, STEP, CHECKPOINT_SPACING, FIRST_CHECKPOINT_AT)
 
 
 def _swerve_window(n, centre, half_flat):
@@ -229,7 +202,7 @@ def place_obstacles(rng, preset, c, half_widths, road):
     with a clear, smooth guide are skipped.
     """
     n = len(c)
-    normals = _normals(c)
+    normals = loop_normals(c)
     offset = np.zeros(n)                     # guide = c + normals * offset
     wall = ~road
     obstacles = []

@@ -45,15 +45,20 @@ The training is only as good as the checkpoints, and `tools/validate_track.py` c
 1. **Spawn before checkpoint 0, not on it.** A car whose centre starts exactly on a checkpoint line never registers crossing it, and the whole population starves. The tools spawn 40px behind checkpoint 0.
 2. **The start pose must be clear.** The 30×30 car box must not touch a wall, and the heading must point down the road. Otherwise every car dies on frame 1.
 3. **Lay checkpoints across the road, wall to wall.** A checkpoint that runs *along* the road can be crossed sideways, or never.
-4. **Keep the gaps short.** Cars die after 300 frames (5 s) without a new checkpoint. At the minimum speed of 10 px/frame that is 3000px, but keep gaps well under 800px.
-5. **Consecutive checkpoints must not cross each other.**
-6. **At intersections**, leave a gap around the crossing (see `INTERSECTIONS` in `tools/create_super_hard.py`). Otherwise cars can score the wrong branch.
+4. **Walls must be at least 10px thick.** Collision is tested every ≤10px along a car's path, so thinner walls can be crossed. (Not checked by `validate_track.py`.)
+5. **Keep the gaps short.** Cars die after 300 frames (5 s) without a new checkpoint. At the minimum speed of 10 px/frame that is 3000px, but keep gaps well under 800px.
+6. **Consecutive checkpoints must not cross each other.**
+7. **At intersections**, leave a gap around the crossing (see `INTERSECTIONS` in `tools/create_super_hard.py`). Otherwise cars can score the wrong branch.
 
 ## Workflow
 
 ```bash
 # A) Draw a new track from scratch (8000x8000, splines). S saves it as the "custom" track.
 python tools/track_editor.py
+
+# Or generate random training tracks (easy: wide, no obstacles; medium/hard: narrower
+# sections and round obstacles). Each is checked to be drivable before it is saved.
+python tools/generate_tracks.py --count 6 --seed 1
 
 # B) Use an existing image, placing checkpoints by hand
 python tools/manual_checkpoint_tool.py assets/tracks/my_track.png

@@ -4,7 +4,7 @@ Last updated: 2026-11-01
 
 ## What it is
 
-NEAT Cars evolves neural networks that learn to drive race tracks. Each generation, 1024 cars each see the road through 7 distance sensors and pick one of 4 actions per frame: turn left, turn right, accelerate or brake. Cars that get further through the track's checkpoints score higher, and the best brains breed the next generation.
+NEAT Cars evolves neural networks that learn to drive race tracks. Each generation, 4096 cars each see the road through 7 distance sensors and pick one of 4 actions per frame: turn left, turn right, accelerate or brake. Cars that get further through the track's checkpoints score higher, and the best brains breed the next generation.
 
 Quick start, from the project folder:
 
@@ -26,15 +26,15 @@ pip install -r requirements.txt
 
 | Package | Required? | What it does |
 | --- | --- | --- |
-| pygame | Yes | Window, drawing, loading track images |
+| pygame-ce | Yes | Window, drawing, loading track images (imported as `pygame`; its wheels include PNG support) |
 | neat-python | Yes | The evolution algorithm |
 | numpy | Yes | Vectorised car physics |
 | torch | Optional | Runs all networks at once on the GPU; without it, neat-python runs them on the CPU |
-| cupy-cuda12x | Optional | GPU sensor raycasting; without it, NumPy does it on the CPU. Pick the wheel matching your CUDA version |
+| cupy-cuda13x | Optional | GPU sensor raycasting; without it, NumPy does it on the CPU. Change it to the wheel matching your CUDA version (`cupy-cuda12x`, ...) |
 
 Two checks before your first run:
 
-- **PNG support:** `python -c "import pygame; print(pygame.image.get_extended())"` must print `True`. If it prints `False`, run `pip install pygame-ce` instead of pygame.
+- **PNG support:** `python -c "import pygame; print(pygame.image.get_extended())"` must print `True`. If it prints `False`, plain `pygame` (compiled without PNG support) is installed: `pip uninstall pygame pygame-ce && pip install pygame-ce`.
 - **Broken venv:** if `python` inside the venv can't find installed packages (e.g. after your Python version manager moved to a newer version), delete `venv/` and recreate it with the commands above.
 
 ## Training the AI
@@ -47,7 +47,12 @@ Run `python main.py` with any of these flags. `python main.py --help` lists the 
 | `--headless` | No window; stats print to the terminal and training runs about 2–10x faster |
 | `--visual` | Show the window (the default) |
 | `--infinite` | Never stop: no generation limit and no stagnation stop |
-| `--target-survival <pct>` | Stop once this % of a generation survives the timer, and save the best brain |
+| `--target-survival <pct>` | Stop once this % of a generation survives the timer (on every training track), and save the best brain |
+| `--tracks <ids>` | Train on several tracks every generation, e.g. `4,5,6` (instead of `--track`). Each track's fitness is scaled to roughly laps (÷ 1000 × checkpoints) and a brain scores its **worst** track, so it must handle all of them. |
+| `--eval-tracks <ids>` | Held-out tracks: every `--eval-every` generations (default 5) the top 16 genomes drive them. Reported and logged to `data/validation/<run>.csv`; never used for fitness. |
+| `--normalize-inputs` | Networks see sensor distance ÷ 1920 instead of raw pixels, and ties between outputs are broken at random. Uses its own Hall of Fame (old brains are not compatible). |
+| `--random-start` | Each generation, cars start just behind a random checkpoint of each track (the same one for the whole population). |
+| `--seed <n>` | Seed for `--random-start` and tie-breaking. |
 
 | ID | Track | Episode length | Notes |
 | --- | --- | --- | --- |
@@ -55,6 +60,7 @@ Run `python main.py` with any of these flags. `python main.py --help` lists the 
 | 1 | Intersection Loop | 60 s | A four-way crossroad |
 | 2 | Super Hard | 120 s | Narrow roads, hairpins, two intersections, obstacles |
 | 3 | NoLoopNoObstacle | 120 s | Imported circuit; its checkpoints need re-placing before it trains well |
+| 4–9 | Generated Easy/Medium/Hard | 60 s | Random loops from `tools/generate_tracks.py`; medium/hard add narrow sections and obstacles |
 
 Common runs:
 
@@ -68,14 +74,37 @@ python main.py --track 2 --headless --infinite            # leave it overnight
 
 **In headless mode** the terminal shows the same live stats, the previous generation's results, and all-time records with the generation each was set in.
 
+### Training brains that generalise
+
+A brain trained on one track learns *that* track: the Intersection Loop brains lap the
+easy generated tracks but crash into the first obstacle on Massive Loop and the generated
+hard tracks. To train drivers that cope with tracks they have never seen:
+
+```bash
+python main.py --headless --infinite --tracks 4,5,6,7,8 --eval-tracks 0,9 --normalize-inputs --random-start
+```
+
+* `--tracks` makes every brain drive all the listed tracks each generation and scores it
+  on its worst one, so a brain only scores well if it handles all of them (with an
+  average, brains learned to race round the easiest track and ignore the rest).
+* `--eval-tracks` keeps some tracks out of training and shows how the best brains do on
+  them. If training fitness keeps rising while the held-out laps stay flat, the brains
+  are memorising the training tracks: add more (or more varied) training tracks.
+* `--normalize-inputs` fixes saturated networks: with raw pixel distances almost every
+  output sits at exactly ±1, so most mutations change nothing and ties default to
+  "turn left".
+* `--random-start` stops brains from memorising the opening sequence of each track.
+
+Generate more training tracks any time with `python tools/generate_tracks.py --count 9 --seed 20`.
+
 Fitness is checkpoint progress: about +1000 per checkpoint crossed in order, a bonus for crossing quickly, minus the distance to the next one. A car dies when it touches a wall, leaves the map, or goes 5 seconds without a new checkpoint.
 
 ## What gets saved, and when training stops
 
 | File | When it's written | Contents |
 | --- | --- | --- |
-| `data/hall_of_fame.pkl` | After every generation | The 16 best distinct brains ever seen. Loaded at start-up and seeded into the first generation, so training resumes from your best cars |
-| `data/best_car_brain.pkl` | When training ends | The single best genome |
+| `data/hall_of_fame/<track>.pkl` | After every generation | The 16 best distinct brains ever seen on that track. Loaded at start-up and seeded into the first generation, so training resumes from your best cars |
+| `data/best_car_brain.pkl` | When training ends, including Ctrl+C or closing the window | The single best genome |
 | `data/neat_checkpoints/` | Every 5 generations, window mode only | neat-python population checkpoints |
 
 Training stops when any of these happens (in each case the best brain is saved):
@@ -84,7 +113,7 @@ Training stops when any of these happens (in each case the best brain is saved):
 2. The `--target-survival` percentage is reached.
 3. Best fitness, median fitness and survival rate have all failed to set a new record for 50 generations (unless `--infinite`).
 
-To start completely fresh, delete `data/hall_of_fame.pkl`. Do this when switching to a very different track: saved brains keep their scores from the old track.
+Each track has its own Hall of Fame, so switching tracks starts that track fresh (or resumes it) without mixing in brains scored on another track. To start a track completely fresh, delete `data/hall_of_fame/<track>.pkl`.
 
 ## Driving a track yourself
 

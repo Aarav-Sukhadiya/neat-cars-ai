@@ -2,7 +2,7 @@
 
 A GPU-accelerated neuroevolution (NEAT) environment where AI cars learn to drive around custom-built, highly complex race tracks using raycast sensors.
 
-Each car sees the world through 7 distance sensors and picks one of 4 actions (left, right, accelerate, brake) every frame. A population of 1024 networks is evolved with [neat-python](https://github.com/CodeReclaimers/neat-python), and fitness is measured by progress through the track's checkpoints.
+Each car sees the world through 7 distance sensors and picks one of 4 actions (left, right, accelerate, brake) every frame. A population of 4096 networks is evolved with [neat-python](https://github.com/CodeReclaimers/neat-python), and fitness is measured by progress through the track's checkpoints.
 
 📖 **Docs:** [User guide](docs/USER_GUIDE.md) · [Architecture & internals](docs/ARCHITECTURE.md) · [Track authoring guide](docs/TRACKS.md) · [Code audit: bugs fixed & optimisations](docs/AUDIT.md)
 
@@ -16,8 +16,8 @@ source venv/bin/activate
 pip install -r requirements.txt          # add -r requirements-dev.txt for the test suite
 ```
 
-* **GPU acceleration is optional.** Without PyTorch the networks run through neat-python, and without CuPy the sensors are raycast with NumPy. Install the CuPy wheel that matches your CUDA version (`cupy-cuda12x`, `cupy-cuda11x`, ...).
-* **pygame must have PNG support.** Check with `python -c "import pygame; print(pygame.image.get_extended())"`. If it prints `False` (it can happen with source builds on new Python versions), install `pygame-ce` instead.
+* **GPU acceleration is optional.** Without PyTorch the networks run through neat-python, and without CuPy the sensors are raycast with NumPy. `requirements.txt` installs `cupy-cuda13x`; change it to the wheel matching your CUDA version (`cupy-cuda12x`, `cupy-cuda11x`, ...).
+* **pygame must have PNG support.** Check with `python -c "import pygame; print(pygame.image.get_extended())"`. `requirements.txt` installs `pygame-ce` (imported as `pygame`), whose prebuilt wheels include PNG support. If it prints `False`, you probably have plain `pygame` compiled from source: `pip uninstall pygame pygame-ce && pip install pygame-ce`.
 * If your Python install changes (for example a version manager moves "latest"), recreate the venv: it pins the interpreter it was created with.
 
 ## Running the Simulation
@@ -36,15 +36,21 @@ python main.py
 | `--visual` | GUI mode (the default). |
 | `--infinite` | No generation limit and no 50-generation stagnation stop. Good for overnight runs. |
 | `--target-survival <pct>` | Stop once a generation's survival rate reaches this percentage, and save the best brain. |
+| `--tracks <ids>` | Train on several tracks every generation, e.g. `4,5,6` (instead of `--track`). Each track's fitness is scaled to roughly laps (÷ 1000 × checkpoints) and a brain scores its **worst** track, so it must handle all of them. |
+| `--eval-tracks <ids>` | Held-out tracks: every `--eval-every` generations (default 5) the top 16 genomes drive them. Reported and logged to `data/validation/<run>.csv`; never used for fitness. |
+| `--normalize-inputs` | Networks see sensor distance ÷ 1920 instead of raw pixels, and ties between outputs are broken at random. Uses its own Hall of Fame (old brains are not compatible). |
+| `--random-start` | Each generation, cars start just behind a random checkpoint of each track (the same one for the whole population). |
+| `--seed <n>` | Seed for `--random-start` and tie-breaking. |
 
 Default tracks:
 
 | ID | Name | Notes |
 |---|---|---|
-| `0` | Massive Loop | Long straights, smooth curves. |
+| `0` | Massive Loop | Long straights, smooth curves, round obstacles. |
 | `1` | Intersection Loop | A 90° four-way crossroad that tests intersection handling. |
 | `2` | Super Hard | Narrow roads, two hairpins, two intersections, physical obstacles. |
 | `3` | NoLoopNoObstacle | Imported real-world-style circuit. Its checkpoint data needs cleanup (see [AUDIT](docs/AUDIT.md#known-issues)). |
+| `4`–`9` | Generated Easy/Medium/Hard | Random loops from `tools/generate_tracks.py`: easy = wide, no obstacles; medium/hard = narrower, varying width, 2–8 round obstacles. |
 
 ### Examples
 
@@ -52,14 +58,17 @@ Default tracks:
 python main.py --track 1                                  # watch the AI learn the intersection map
 python main.py --track 2 --headless --target-survival 40  # train fast until 40% survive
 python main.py --track 2 --headless --infinite            # leave it running overnight
+
+# Generalisation: train on generated tracks, watch held-out ones (see docs/USER_GUIDE.md)
+python main.py --headless --infinite --tracks 4,5,6,7,8 --eval-tracks 0,9 --normalize-inputs --random-start
 ```
 
 ### Outputs
 
 | File | Written |
 |---|---|
-| `data/hall_of_fame.pkl` | After every generation: the 16 best distinct genomes ever seen. Loaded at start-up and injected into generation 0. |
-| `data/best_car_brain.pkl` | When training ends (generation limit, target reached, or stagnation). |
+| `data/hall_of_fame/<track>.pkl` | After every generation: the 16 best distinct genomes ever seen **on that track**. Loaded at start-up and injected into generation 0. (The old shared `data/hall_of_fame.pkl` is no longer loaded.) |
+| `data/best_car_brain.pkl` | When training ends (generation limit, target reached, stagnation), or when you stop it with Ctrl+C or by closing the window. |
 | `data/neat_checkpoints/` | GUI mode only: neat-python checkpoints every 5 generations. |
 
 ## Manual Driving Mode
@@ -80,6 +89,7 @@ See the **[track authoring guide](docs/TRACKS.md)** for the file formats and the
 | `tools/track_editor.py` | Draw an 8000×8000 track from scratch with Catmull-Rom splines; auto-generates checkpoints and registers the `custom` track. |
 | `tools/manual_checkpoint_tool.py <image>` | Place checkpoints by hand on any track image (WASD pan, +/- length, hold right-click to rotate, left-click to place, U undo, **ENTER** save). |
 | `tools/auto_import.py <image>` | Click along the road; nodes snap to the centre and wall-to-wall checkpoints are generated automatically. |
+| `tools/generate_tracks.py [--count N] [--difficulty easy\|medium\|hard\|mixed]` | Procedurally generates random closed-loop training tracks (varying width, round obstacles on medium/hard), with checkpoints, and registers them as `gen_<difficulty>_<seed>`. |
 | `tools/validate_track.py [ids...]` | Checks registered tracks: start pose vs. walls, checkpoint gaps, crossed or oversized checkpoints. **Run it after creating a track.** |
 | `tools/create_*.py` | Scripts that generated the built-in tracks. |
 

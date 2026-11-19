@@ -5,7 +5,7 @@
 ```
 main.py ──► Engine (src/render/engine.py)
               │  loads config/track_config.json, track image + collision mask,
-              │  Hall of Fame (data/hall_of_fame.pkl)
+              │  Hall of Fame (data/hall_of_fame/<track>.pkl)
               ▼
             neat.Population.run(run_simulation, max_generations)
               │
@@ -47,7 +47,7 @@ main.py ──► Engine (src/render/engine.py)
 4. **Physics** (`VectorizedPhysics.step`):
    * Turning changes heading by ±10° per frame. Accelerating adds +1 px/frame, and braking subtracts 1 but never goes below 10 px/frame (`Car.MINIMUM_SPEED`). Cars therefore always move.
    * Position advances by `speed` along the heading.
-   * **Death:** any of the 4 corners of the 30×30 collision box is on a wall pixel or off the map, **or** 300 frames pass without crossing a checkpoint (starvation).
+   * **Death:** any of the 4 corners of the 30×30 collision box is on a wall pixel or off the map, **or** 300 frames pass without crossing a checkpoint (starvation). Cars faster than 10 px/frame (`COLLISION_SUBSTEP_PX`) also have their corners tested at evenly spaced points ≤10px apart along the frame's path, so they can't jump over walls.
 5. **Fitness** (`update_fitness`), see below.
 6. **Sync.** Array state is copied onto the `Car` objects of cars alive this frame, for rendering. Each surviving car's fitness is written to its genome, and the best car (first index on ties) gets its network visualiser.
 
@@ -101,13 +101,37 @@ The CUDA kernel uses one thread per (car, ray) and writes `[distances | hit_x | 
   * `--target-survival` reached (`SuccessTermination`);
   * the fitness, median and survival records all older than 50 generations (`StagnationTermination`, disabled by `--infinite`).
 
-  In each case the best genome is saved to `data/best_car_brain.pkl`.
+  In each case, and when training is stopped with Ctrl+C or by closing the window, the best Hall-of-Fame genome is saved to `data/best_car_brain.pkl`. The Hall of Fame and best brain are written atomically (temp file + rename), and a Hall-of-Fame file that can't be read is moved to `hall_of_fame.pkl.corrupt` instead of being overwritten.
+
+## Training options (opt-in)
+
+All off by default; then a generation is exactly the classic single-track episode.
+
+* **Several training tracks** (`--tracks`): `run_simulation` runs one episode per track
+  (`_run_episode`; `CarAI(count_generation=False)` for all but the first, so the
+  generation counter advances once). Each track's fitness is scaled to
+  laps (`max_fitness / TrackSpec.lap_scale`, `1000 × checkpoints`); genome fitness is the
+  **minimum** over tracks plus `0.001 ×` the mean (tie-break). A plain mean was tried and
+  rejected: brains raced 40–50 laps round the easiest track at ~100 px/frame and crashed
+  within 160 frames elsewhere, and still won. "Survived" means survived every track.
+* **Held-out tracks** (`--eval-tracks`): every `eval_every` generations, deep copies of
+  the generation's top 16 genomes drive each held-out track without rendering; laps
+  (`cp_index / checkpoints`) and survival are stored in `Engine.last_eval`, shown in the
+  headless display and appended to `data/validation/<run>.csv`.
+* **Normalised inputs** (`--normalize-inputs`): `CarAI(input_scale=1/1920)` scales the
+  sensor row fed to the networks (the raw distances are still used for drawing), and
+  `tie_rng` picks uniformly among outputs tied for the maximum.
+* **Random starts** (`--random-start`): `_episode_start` picks a checkpoint *k*, spawns
+  40 px behind its midpoint heading from checkpoint *k-1* towards *k+1* (if the box and
+  the 40 px ahead are clear), and rotates the checkpoint list so *k* comes first.
+* The Hall of Fame file is per *run key*: the training track keys joined by `+`, plus
+  `__norm` with normalised inputs, so incompatible brains and fitness scales never mix.
 
 ## NEAT configuration highlights (`config/neat_config.ini`)
 
 | Setting | Value | Note |
 |---|---|---|
-| `pop_size` | 1024 | Cars per generation. |
+| `pop_size` | 4096 | Cars per generation. |
 | `num_inputs` / `num_outputs` | 7 / 4 | Must match `Car.SENSOR_ANGLES` and the 4 actions. |
 | `feed_forward`, `initial_connection` | True, full | Required by `GPUBatchInference`. |
 | `activation_options`, `aggregation_options` | tanh, sum | Required by `GPUBatchInference`. |

@@ -95,12 +95,15 @@ class GPURaycast:
     Computes sensor distances for all alive cars in a single GPU call.
     """
 
-    def __init__(self, track_w: int, track_h: int):
+    def __init__(self, track_w: int, track_h: int, use_gpu: bool = None):
+        """``use_gpu``: CUDA kernel (True), NumPy (False), or CUDA if CuPy is installed (None)."""
+        if use_gpu and not _CUPY_AVAILABLE:
+            raise RuntimeError("GPU raycasting needs CuPy, which is not installed.")
         self.track_w = track_w
         self.track_h = track_h
         self._cached_track = None     # the host array last uploaded (held to make `is` safe)
         self._track_gpu = None
-        self.use_gpu = _CUPY_AVAILABLE
+        self.use_gpu = _CUPY_AVAILABLE if use_gpu is None else use_gpu
         self._sensor_offsets = np.array(SENSOR_ANGLES_DEG, dtype=np.float32)
 
     def _update_track(self, track_pixels_np: np.ndarray):

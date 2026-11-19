@@ -63,14 +63,14 @@ class EpisodeObserver:
 def run_episode(genomes: List, config: neat.Config, track: LoadedTrack,
                 start: Optional[StartPose] = None, *, max_frames: Optional[int] = None,
                 input_scale: Optional[float] = None, tie_rng: Optional[np.random.Generator] = None,
-                observer: Optional[EpisodeObserver] = None) -> EpisodeResult:
+                backend: Optional[str] = None, observer: Optional[EpisodeObserver] = None) -> EpisodeResult:
     """Drive one car per genome on ``track`` and return every car's outcome.
 
     Args:
         genomes: ``[(key, genome), ...]``. Each genome's ``fitness`` is updated as it drives.
         start: start pose (default: the track's configured start).
         max_frames: episode length (default: the track's ``max_frames``).
-        input_scale, tie_rng: passed to :class:`CarAI`.
+        input_scale, tie_rng, backend: passed to :class:`CarAI` (see :class:`~src.ai.brain.PopulationBrain`).
         observer: called after every frame the episode continues past.
     """
     start = start or StartPose.of(track)
@@ -78,7 +78,7 @@ def run_episode(genomes: List, config: neat.Config, track: LoadedTrack,
     observer = observer or EpisodeObserver()
 
     car_ai = CarAI(genomes, config, start.pos, track.track, checkpoints=start.checkpoints,
-                   start_angle=start.angle, input_scale=input_scale, tie_rng=tie_rng)
+                   start_angle=start.angle, input_scale=input_scale, tie_rng=tie_rng, backend=backend)
     vp = car_ai.vector_physics
     n = len(car_ai.cars)
     observer.on_start(car_ai, track)

@@ -4,8 +4,8 @@ One generation of cars: builds the population's cars/networks and steps them.
 Per frame (:meth:`CarAI.compute`):
 
 1. Raycast the 7 sensors of every alive car (CUDA kernel, or NumPy fallback).
-2. Run every alive car's network in one batched call (PyTorch, or neat-python fallback).
-3. ``argmax`` of the 4 outputs picks the action (left / right / accelerate / brake).
+2. :class:`~src.ai.brain.PopulationBrain` turns the sensors into each car's action
+   (left / right / accelerate / brake), with the PyTorch or neat-python backend.
 4. Advance all cars with :class:`VectorizedPhysics` and update fitness.
 5. Sync the arrays back onto the ``Car`` objects (for rendering) and write the
    fitness of every surviving car onto its genome.
@@ -14,17 +14,11 @@ Per frame (:meth:`CarAI.compute`):
 import neat
 import numpy as np
 
+from src.ai.brain import PopulationBrain
 from src.ai.vector_physics import VectorizedPhysics
 from src.gpu.gpu_raycast import GPURaycast
 from src.render.car import Car
 from src.render.track import Track
-
-# GPU inference needs PyTorch; degrade gracefully to neat-python if it's missing.
-try:
-    from src.gpu.gpu_inference import GPUBatchInference, DEVICE
-    _GPU_INFERENCE = True
-except ImportError:
-    _GPU_INFERENCE = False
 
 
 class CarAI:
@@ -37,7 +31,8 @@ class CarAI:
 
     def __init__(self, genomes, config: neat.Config, start_position: list, track: Track,
                  checkpoints: list = None, start_angle: float = None,
-                 input_scale: float = None, tie_rng: np.random.Generator = None):
+                 input_scale: float = None, tie_rng: np.random.Generator = None,
+                 backend: str = None, raycast_gpu: bool = None):
         """
         Args:
             genomes: ``[(key, genome), ...]``; one car per genome.
@@ -48,10 +43,9 @@ class CarAI:
                 (e.g. ``1 / Car.SENSORS_DRAW_DISTANCE``); None = raw pixel distances.
             tie_rng: if given, an action is picked at random among outputs tied for the
                 maximum (instead of always the lowest index, i.e. "turn left").
+            backend: inference backend, ``"torch"`` / ``"neat"`` (None = torch if installed).
+            raycast_gpu: raycast with CUDA (None = if CuPy is available).
         """
-        self.input_scale = input_scale
-        self.tie_rng = tie_rng
-
         self.genomes = genomes
         self.config = config
 
@@ -71,21 +65,13 @@ class CarAI:
 
         self.remaining_cars = len(self.cars)
 
-        # ---- Inference backend --------------------------------------------------
-        if _GPU_INFERENCE:
-            self._gpu_inference = GPUBatchInference(genomes, config)
-            self.nets = None   # not needed: GPU tensors are built straight from genomes
-        else:
-            self._gpu_inference = None
-            self.nets = [neat.nn.FeedForwardNetwork.create(g, config) for _, g in genomes]
-
-        # ---- Raycast backend (CUDA kernel, or vectorised NumPy fallback) --------
-        self._gpu_raycast = GPURaycast(track.width, track.height)
+        self.brain = PopulationBrain(genomes, config, backend, input_scale=input_scale, tie_rng=tie_rng)
+        self.raycast = GPURaycast(track.width, track.height, use_gpu=raycast_gpu)
 
         if not CarAI._status_printed:
             CarAI._status_printed = True
-            print(f"[GPU] NN inference: {f'PyTorch on {DEVICE}' if _GPU_INFERENCE else 'neat-python (CPU)'}")
-            print(f"[GPU] Raycasting:   {'CuPy CUDA kernel' if self._gpu_raycast.use_gpu else 'NumPy (CPU)'}")
+            print(f"[GPU] NN inference: {self.brain.backend_name}")
+            print(f"[GPU] Raycasting:   {'CuPy CUDA kernel' if self.raycast.use_gpu else 'NumPy (CPU)'}")
 
         n_cars = len(self.cars)
         n_inputs = len(config.genome_config.input_keys)
@@ -107,14 +93,6 @@ class CarAI:
     # Main compute loop
     # ------------------------------------------------------------------
 
-    def _choose_actions(self, outputs: np.ndarray) -> np.ndarray:
-        """argmax of each row; with ``tie_rng``, ties for the maximum are broken at random."""
-        if self.tie_rng is None:
-            return np.argmax(outputs, axis=1)
-        tied = outputs == outputs.max(axis=1, keepdims=True)
-        noise = self.tie_rng.random(outputs.shape)
-        return np.argmax(np.where(tied, noise, -1.0), axis=1)
-
     def compute(self, track_pixels: np.ndarray) -> None:
         """Advance every alive car by one frame (see module docstring for the pipeline).
 
@@ -129,7 +107,7 @@ class CarAI:
             return
 
         # 1. Raycast sensors for alive cars, written straight into the input buffer.
-        distances, hit_x, hit_y = self._gpu_raycast.compute(
+        distances, hit_x, hit_y = self.raycast.compute(
             track_pixels, vp.cx[alive_indices], vp.cy[alive_indices], vp.angle[alive_indices])
         self._inputs_buf[alive_indices] = distances
         self._hit_x[alive_indices] = hit_x
@@ -138,15 +116,8 @@ class CarAI:
             for i in alive_indices:
                 self.cars[i].sensors = self.get_sensors(i)
 
-        # 2. Batched inference for alive cars only.
-        net_inputs = self._inputs_buf if self.input_scale is None else self._inputs_buf * np.float32(self.input_scale)
-        if self._gpu_inference is not None:
-            all_outputs = self._gpu_inference.activate_all(net_inputs, rows=alive_indices)
-        else:
-            all_outputs = np.array([self.nets[i].activate(net_inputs[i].tolist())
-                                    for i in alive_indices], dtype=np.float32)
-
-        choices = self._choose_actions(all_outputs)
+        # 2. Every alive car's network picks its action.
+        choices = self.brain.choose(self._inputs_buf, alive_indices)
 
         # 3. Physics step.
         full_choices = np.zeros(len(self.cars), dtype=np.int32)

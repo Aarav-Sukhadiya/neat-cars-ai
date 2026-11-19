@@ -14,7 +14,8 @@ main.py ──► Engine (src/render/engine.py)
             run_simulation(genomes)
               ├─ run_episode(genomes, track, start)   src/ai/episode.py   (one per training track)
               │    ├─ CarAI(genomes)                       src/ai/car_ai.py
-              │    │    ├─ GPUBatchInference (all networks) src/gpu/gpu_inference.py
+              │    │    ├─ PopulationBrain (all networks)   src/ai/brain.py
+              │    │    │    └─ backend: torch (GPUBatchInference) | neat (neat-python)
               │    │    ├─ GPURaycast (sensors)             src/gpu/gpu_raycast.py
               │    │    └─ VectorizedPhysics (world rules)  src/ai/vector_physics.py
               │    ├─ loop until all cars dead or the track's max_frames:
@@ -35,10 +36,11 @@ main.py ──► Engine (src/render/engine.py)
 | `src/render/engine.py` | The NEAT run loop: picks the tracks, runs each generation's episodes (multi-track fitness, random starts, held-out evaluation) and owns the window. |
 | `src/ai/run_memory.py` | A run's memory: all-time records, the stop decision (target survival, stagnation), the Hall of Fame and the run's files (`<data_dir>/hall_of_fame/<run key>.pkl`, `best_car_brain.pkl`, `validation/<run key>.csv`), all under one `data_dir`. |
 | `src/ai/episode.py` | `run_episode`: one episode of every genome on one track (frame loop, episode length, `EpisodeResult`), with an `EpisodeObserver` called between frames. |
-| `src/ai/car_ai.py` | The cars of one episode: builds the inference backend and steps every car one frame (`compute`). |
+| `src/ai/car_ai.py` | The cars of one episode: steps every car one frame (`compute`): raycast, brain, world rules. |
+| `src/ai/brain.py` | `PopulationBrain`: sensor inputs → chosen actions (input scaling, inference, argmax / random tie-breaking). Two backends with identical outputs: `"torch"` (`GPUBatchInference`) and `"neat"` (neat-python, CPU); `CarAI(backend=...)` picks one, default torch if installed. |
 | `src/ai/vector_physics.py` | The world rules for every car, AI or human (NumPy arrays): the 30×30 hitbox, movement, swept collisions, checkpoints, starvation, fitness, `pose_is_clear`. The control models plug in at `apply_actions` (AI) or by setting `speed`/`angle` before `advance` (human). |
 | `src/render/displays.py` | Episode observers: `WindowDisplay` (pygame), `TerminalDisplay` (headless dashboard), `EventPump` (held-out evaluation in GUI mode). |
-| `src/gpu/gpu_raycast.py` | Sensor raycasting: a CUDA kernel via CuPy, or a chunked NumPy fallback. |
+| `src/gpu/gpu_raycast.py` | Sensor raycasting: a CUDA kernel via CuPy, or a chunked NumPy fallback (`GPURaycast(use_gpu=...)`, default CUDA if CuPy is installed). |
 | `src/gpu/gpu_inference.py` | Batched, exact evaluation of every genome's feed-forward network with PyTorch. |
 | `src/render/car.py` | `Car`: what is drawn for one car (synced from the world rules). Re-exports the size/speed constants and defines `SENSOR_ANGLES`. |
 | `src/render/camera.py`, `minimap.py`, `stats_panel.py`, `neural_network/` | GUI pieces. |

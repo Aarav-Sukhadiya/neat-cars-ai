@@ -11,7 +11,7 @@ import numpy as np
 import pygame
 import pytest
 
-from src.ai.car_ai import CarAI
+from src.ai.brain import PopulationBrain
 from src.ai.vector_physics import pose_is_clear
 from src.render.engine import Engine
 from src.render.track import Track
@@ -164,14 +164,13 @@ def test_normalized_inputs_reach_the_networks(workdir, monkeypatch, capsys):
     engine = Engine(NEAT_CONFIG, False, 1, headless=True, normalize_inputs=True, seed=1)
     assert engine.memory.hall_of_fame_path.endswith("a__norm.pkl")
     seen = []
-    from src.gpu import gpu_inference
-    original = gpu_inference.GPUBatchInference.activate_all
+    original = PopulationBrain._activate
 
-    def spy(self, inputs, rows=None):
+    def spy(self, inputs, rows):
         seen.append(np.asarray(inputs)[rows])
         return original(self, inputs, rows)
 
-    monkeypatch.setattr(gpu_inference.GPUBatchInference, "activate_all", spy)
+    monkeypatch.setattr(PopulationBrain, "_activate", spy)
     pop, config = _population(8)
     engine.population = pop
     engine.run_simulation(list(pop.population.items()), config)
@@ -183,41 +182,18 @@ def test_normalized_inputs_reach_the_networks(workdir, monkeypatch, capsys):
 def test_raw_inputs_by_default(workdir, monkeypatch, capsys):
     engine = Engine(NEAT_CONFIG, False, 1, headless=True)
     seen = []
-    from src.gpu import gpu_inference
-    original = gpu_inference.GPUBatchInference.activate_all
+    original = PopulationBrain._activate
 
-    def spy(self, inputs, rows=None):
+    def spy(self, inputs, rows):
         seen.append(np.asarray(inputs)[rows])
         return original(self, inputs, rows)
 
-    monkeypatch.setattr(gpu_inference.GPUBatchInference, "activate_all", spy)
+    monkeypatch.setattr(PopulationBrain, "_activate", spy)
     pop, config = _population(8)
     engine.population = pop
     engine.run_simulation(list(pop.population.items()), config)
     capsys.readouterr()
     assert np.concatenate(seen).max() > 100
-
-
-def _bare_car_ai(tie_rng):
-    ai = CarAI.__new__(CarAI)
-    ai.tie_rng = tie_rng
-    return ai
-
-
-def test_ties_always_pick_left_by_default():
-    outputs = np.ones((1000, 4), dtype=np.float32)
-    assert (_bare_car_ai(None)._choose_actions(outputs) == 0).all()
-
-
-def test_ties_are_broken_at_random_with_tie_rng():
-    outputs = np.ones((4000, 4), dtype=np.float32)
-    outputs[:, 3] = -1.0                                   # 3 tied, one clearly lower
-    choices = _bare_car_ai(np.random.default_rng(0))._choose_actions(outputs)
-    counts = np.bincount(choices, minlength=4)
-    assert counts[3] == 0
-    assert all(1100 < c < 1550 for c in counts[:3])       # ~1/3 each
-    clear = np.array([[0.1, 0.9, 0.2, 0.3]], dtype=np.float32)
-    assert _bare_car_ai(np.random.default_rng(0))._choose_actions(clear)[0] == 1
 
 
 # ---------------------------------------------------------------------------

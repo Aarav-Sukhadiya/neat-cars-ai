@@ -66,10 +66,7 @@ def _longest_path(input_keys, node_keys, edges) -> int:
 class GPUBatchInference:
     """Runs a whole population's NEAT feed-forward networks in a few batched GPU ops."""
 
-    def __init__(self, genomes: List[Tuple[int, neat.DefaultGenome]], config: neat.Config,
-                 prebuilt_nets=None):
-        # ``prebuilt_nets`` is accepted for API compatibility; the tensors are built
-        # straight from the genomes so no FeedForwardNetwork is needed.
+    def __init__(self, genomes: List[Tuple[int, neat.DefaultGenome]], config: neat.Config):
         self.config = config
 
         input_keys = config.genome_config.input_keys

@@ -353,9 +353,9 @@ class Test4_Integration(unittest.TestCase):
         genomes = _make_population(config, n=2)
         track   = Track(400, 300)
         car_ai  = CarAI(genomes, config, [200, 150], track)
-        self.assertIsNotNone(car_ai._gpu_inference,
+        self.assertTrue(car_ai.brain.backend_name.startswith("PyTorch"),
             "GPUBatchInference should be active (torch+CUDA installed)")
-        self.assertIsNotNone(car_ai._gpu_raycast,
+        self.assertTrue(car_ai.raycast.use_gpu,
             "GPURaycast should be active (cupy installed)")
 
 

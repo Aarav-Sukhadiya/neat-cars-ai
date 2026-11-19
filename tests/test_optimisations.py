@@ -60,8 +60,7 @@ def _box_track(w=400, h=300):
 
 def test_cpu_raycast_chunking_is_exact(monkeypatch):
     track = _box_track()
-    rc = GPURaycast(400, 300)
-    rc.use_gpu = False
+    rc = GPURaycast(400, 300, use_gpu=False)
     rng = np.random.default_rng(2)
     cx, cy = rng.uniform(20, 380, 300).astype(np.float32), rng.uniform(20, 280, 300).astype(np.float32)
     ang = rng.uniform(0, 360, 300).astype(np.float32)

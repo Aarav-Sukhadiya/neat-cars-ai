@@ -7,9 +7,7 @@ enable them, then press R to respawn after crashing.
 """
 
 import argparse
-import json
 import math
-import os
 import sys
 
 import pygame
@@ -17,10 +15,9 @@ import pygame
 from src.render.car import Car
 from src.render.colors import Color
 from src.render.minimap import Minimap
-from src.render.track import Track
+from src.tracks import TrackCatalog, TrackError, track_help
 
 SIDEBAR_WIDTH = 300
-TRACK_CONFIG_PATH = "config/track_config.json"
 
 
 class HumanCar(Car):
@@ -73,53 +70,17 @@ class HumanCar(Car):
         self.refresh_sensors(track)
 
 
-def load_track_entry(track_id: int):
-    with open(TRACK_CONFIG_PATH, "r") as f:
-        tracks = json.load(f).get("tracks", {})
-    keys = list(tracks.keys())
-    if not 0 <= track_id < len(keys):
-        sys.exit(f"Invalid track ID. Choose between 0 and {len(keys) - 1}.")
-    return tracks[keys[track_id]]
-
-
-def load_track(track_data: dict) -> Track:
-    """Load the visual image and the collision mask (``mask``, defaults to ``image``).
-
-    Collisions and sensors use the mask, exactly like training; only rendering uses
-    the visual image. Exits with a message if either image can't be loaded.
-    """
-    image_path = track_data["image"]
-    mask_path = track_data.get("mask", image_path)
-    try:
-        track_img = pygame.image.load(image_path)
-        mask_img = pygame.image.load(mask_path)
-    except (pygame.error, FileNotFoundError) as e:
-        sys.exit(f"Error loading track image '{image_path}' / mask '{mask_path}': {e}")
-    track = Track(*track_img.get_size())
-    track.surface.blit(track_img, (0, 0))
-    track.mask_surface.blit(mask_img, (0, 0))
-    return track
-
-
-def track_help() -> str:
-    try:
-        with open(TRACK_CONFIG_PATH, "r") as f:
-            tracks = json.load(f).get("tracks", {})
-        return "Track ID: " + ", ".join(f"{i}={t.get('name', k)}" for i, (k, t) in enumerate(tracks.items()))
-    except (OSError, ValueError):
-        return "Track ID to load (0 = default)"
-
-
 def main():
     parser = argparse.ArgumentParser(description="Play Neat Cars manually using WASD!")
-    parser.add_argument('--track', type=int, default=0, help=track_help())
+    parser.add_argument('--track', type=int, default=0, help=track_help(fallback="Track ID to load (0 = default)"))
     parser.add_argument('--crash', action='store_true', help="Enable wall collisions (default: god mode).")
     args = parser.parse_args()
 
-    track_data = load_track_entry(args.track)
-    start_pos = track_data.get("start_pos", [200, 200])
-    start_angle = track_data.get("start_angle", 0)
-    checkpoints_path = track_data.get("checkpoints")
+    try:
+        catalog = TrackCatalog()
+        loaded = catalog.load(catalog.key_for(args.track))
+    except TrackError as e:
+        sys.exit(f"Error: {e}")
 
     pygame.init()
     info = pygame.display.Info()
@@ -129,20 +90,18 @@ def main():
     pygame.display.set_caption("Neat Cars - Manual Driving Mode")
     clock = pygame.time.Clock()
 
-    track = load_track(track_data)
+    # Collisions and sensors use the mask, exactly like training; only rendering uses
+    # the visual image.
+    track = loaded.track
     track.surface = track.surface.convert()   # faster blits once a display exists
     track_w, track_h = track.width, track.height
 
     minimap = Minimap(SIDEBAR_WIDTH - 40, (SIDEBAR_WIDTH - 40) * (track_h / track_w), track_w, track_h)
     minimap.set_track_surface(track.surface)
 
-    checkpoints = []
-    if checkpoints_path and os.path.exists(checkpoints_path):
-        with open(checkpoints_path, 'r') as f:
-            checkpoints = json.load(f)
-
-    # start_pos is the car's centre (same convention as the training engine).
-    spawn = [start_pos[0] - Car.CAR_SIZE_X / 2, start_pos[1] - Car.CAR_SIZE_Y / 2]
+    checkpoints = loaded.checkpoints
+    spawn = loaded.start_pos
+    start_angle = loaded.start_angle
 
     def new_car():
         c = HumanCar(list(spawn), track, checkpoints, collisions=args.crash)
@@ -226,7 +185,7 @@ def main():
 
         texts = [
             "MANUAL DRIVING MODE",
-            f"Track: {track_data.get('name', args.track)}",
+            f"Track: {loaded.name}",
             "",
             f"Speed: {car.speed:.1f} px/f",
             f"Fitness: {car.get_reward():.1f}",

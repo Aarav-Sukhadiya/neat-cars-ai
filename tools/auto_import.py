@@ -22,7 +22,7 @@ import pygame
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 from src.spline import spline_points  # noqa: E402
-from src.track_config import register_track  # noqa: E402
+from src.tracks import register_track  # noqa: E402
 
 SPACING = 100.0          # px between generated checkpoints
 MAX_HALF_WIDTH = 800     # max raycast distance to each wall

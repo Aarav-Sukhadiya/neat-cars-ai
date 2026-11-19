@@ -236,7 +236,7 @@ def test_random_start_is_behind_a_random_checkpoint(workdir, capsys):
     engine = Engine(NEAT_CONFIG, False, 1, headless=True, track_id=2, random_start=True, seed=5)
     capsys.readouterr()
     spec = engine.train_specs[0]
-    wall = CarAI._get_track_pixels(spec.track.mask_surface) == 255
+    wall = spec.wall_pixels == 255
     firsts = set()
     for _ in range(30):
         pos, angle, cps = engine._episode_start(spec)

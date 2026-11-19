@@ -27,7 +27,6 @@ Opt-in training options (all off by default, which is the classic single-track r
 
 import copy
 import csv
-import json
 import math
 import os
 import pickle
@@ -47,9 +46,8 @@ from src.render.car import Car
 from src.render.colors import Color
 from src.render.minimap import Minimap
 from src.render.stats_panel import StatsPanel
-from src.render.track import Track
+from src.tracks import TRACK_CONFIG_PATH, LoadedTrack, TrackCatalog
 
-TRACK_CONFIG_PATH = "config/track_config.json"
 # One Hall of Fame per track (data/hall_of_fame/<track key>.pkl): fitness values are
 # only comparable on the same track.
 HALL_OF_FAME_DIR = "data/hall_of_fame"
@@ -100,29 +98,6 @@ def _atomic_pickle(obj, path: str) -> None:
 
 
 @dataclass
-class TrackSpec:
-    """One track from config/track_config.json, loaded and ready to drive."""
-    key: str
-    name: str
-    image_path: str
-    mask_path: str
-    checkpoints_path: str
-    checkpoints: list
-    start_pos: list            # top-left corner of the car box (physics convention)
-    start_angle: float
-    max_frames: int
-    track: Track = None
-    camera: Camera = None
-    minimap: Minimap = None
-
-    @property
-    def lap_scale(self) -> float:
-        """Fitness worth about one lap (1000 per checkpoint); 1 if there are none."""
-        from src.ai.vector_physics import CHECKPOINT_REWARD
-        return CHECKPOINT_REWARD * len(self.checkpoints) if self.checkpoints else 1.0
-
-
-@dataclass
 class EpisodeResult:
     """Per-car outcome of one episode (arrays indexed like the genomes list)."""
     fitness: np.ndarray        # raw max_fitness
@@ -148,7 +123,7 @@ class Engine:
                  track_id: Optional[int] = None, infinite: bool = False, target_survival: float = 0.0,
                  train_track_ids: Optional[List[int]] = None, eval_track_ids: Optional[List[int]] = None,
                  eval_every: int = 5, normalize_inputs: bool = False, random_start: bool = False,
-                 seed: Optional[int] = None):
+                 seed: Optional[int] = None, track_config_path: str = TRACK_CONFIG_PATH):
         """
         Args:
             neat_config_path: Path to the neat-python config file.
@@ -169,6 +144,10 @@ class Engine:
             random_start: Each generation, start every track just behind a random
                 checkpoint (the same one for the whole population).
             seed: Seed for random starts and tie-breaking (None = unpredictable).
+            track_config_path: The track catalog to load tracks from.
+
+        Raises:
+            src.tracks.TrackError: an unknown track id, or a track that can't be loaded.
         """
         pygame.init()
         if not headless:
@@ -208,25 +187,25 @@ class Engine:
         self.eval_every = max(1, int(eval_every))
         self.rng = np.random.default_rng(seed)
         self.last_eval = None             # latest held-out results: {track key: {...}}
-        self.current_episode = None       # (index, count, TrackSpec) of the running episode
+        self.current_episode = None       # (index, count, LoadedTrack) of the running episode
 
         if track_id is not None and train_track_ids:
             raise ValueError("Use either a single track id or a list of training track ids, not both.")
-        tracks_dict, current = self._read_track_config()
+        catalog = TrackCatalog(track_config_path)
         if train_track_ids:
-            train_keys = self._ids_to_keys(tracks_dict, train_track_ids)
+            train_keys = catalog.keys_for(train_track_ids)
         elif track_id is not None:
-            train_keys = self._ids_to_keys(tracks_dict, [track_id])
+            train_keys = catalog.keys_for([track_id])
         else:
-            train_keys = [current if current in tracks_dict else "default"]
-        eval_keys = self._ids_to_keys(tracks_dict, eval_track_ids or [])
+            train_keys = [catalog.current_key]
+        eval_keys = catalog.keys_for(eval_track_ids or [])
         if len(set(train_keys)) != len(train_keys):
             raise ValueError("A training track is listed twice.")
         overlap = set(train_keys) & set(eval_keys)
         if overlap:
             raise ValueError(f"Held-out tracks must not also be training tracks: {sorted(overlap)}")
-        self.train_specs = [self._make_spec(k, tracks_dict.get(k)) for k in train_keys]
-        self.eval_specs = [self._make_spec(k, tracks_dict[k]) for k in eval_keys]
+        self.train_specs: List[LoadedTrack] = [catalog.load(k) for k in train_keys]
+        self.eval_specs: List[LoadedTrack] = [catalog.load(k) for k in eval_keys]
 
         # Single-track attributes (kept for compatibility) describe the first training track.
         primary = self.train_specs[0]
@@ -250,8 +229,8 @@ class Engine:
             self.screen = None
 
         self.clock = pygame.time.Clock()
-        for spec in self.train_specs + self.eval_specs:
-            self._load_spec_images(spec)
+        # Camera + minimap per track: {track key: (Camera, Minimap)}.
+        self._views = {spec.key: self._make_views(spec) for spec in self.train_specs + self.eval_specs}
         self._use_spec(primary)
 
         self.checkpoint_font = pygame.font.SysFont(None, 24)
@@ -265,50 +244,6 @@ class Engine:
     # ------------------------------------------------------------------
     # Setup
     # ------------------------------------------------------------------
-
-    @staticmethod
-    def _read_track_config():
-        """``(tracks dict, current_track key)`` from config/track_config.json (empty if absent)."""
-        if not os.path.exists(TRACK_CONFIG_PATH):
-            return {}, ""
-        with open(TRACK_CONFIG_PATH, "r") as f:
-            tconfig = json.load(f)
-        return tconfig.get("tracks", {}), tconfig.get("current_track", "")
-
-    @staticmethod
-    def _ids_to_keys(tracks_dict, ids) -> List[str]:
-        keys = list(tracks_dict.keys())
-        out = []
-        for track_id in ids:
-            if not 0 <= track_id < len(keys):
-                raise ValueError(f"Invalid track id {track_id}; choose 0-{len(keys) - 1}.")
-            out.append(keys[track_id])
-        return out
-
-    @staticmethod
-    def _make_spec(key: str, track_data: Optional[dict]) -> TrackSpec:
-        """Resolve image / mask / checkpoints / start pose of one track entry.
-
-        Missing keys fall back to the legacy defaults (and the current class-level start
-        angle / episode length), exactly as the single-track engine always did.
-        """
-        track_data = track_data or {}
-        image = track_data.get("image", "assets/track.png")
-        cps_path = track_data.get("checkpoints", "data/checkpoints.json")
-        checkpoints = []
-        if cps_path and os.path.exists(cps_path):
-            with open(cps_path, "r") as f:
-                checkpoints = json.load(f)
-        centre = track_data.get("start_pos", [200, 950])
-        return TrackSpec(
-            key=key, name=track_data.get("name", key),
-            image_path=image, mask_path=track_data.get("mask", image),
-            checkpoints_path=cps_path, checkpoints=checkpoints,
-            # start_pos is the car's centre; the physics uses its top-left corner.
-            start_pos=[centre[0] - Car.CAR_SIZE_X / 2, centre[1] - Car.CAR_SIZE_Y / 2],
-            start_angle=track_data.get("start_angle", Car.DEFAULT_ANGLE),
-            max_frames=track_data.get("max_frames", CarAI.MAX_FRAMES),
-        )
 
     def _load_hall_of_fame(self) -> list:
         """Load this track's Hall of Fame. A file that can't be unpickled is moved aside
@@ -332,32 +267,18 @@ class Engine:
         print(f"Loaded {len(hall_of_fame)} elite cars from Hall of Fame '{path}'!")
         return hall_of_fame
 
-    def _load_spec_images(self, spec: TrackSpec) -> None:
-        """Load a track's visual image and collision mask, and build its camera + minimap."""
-        try:
-            track_img = pygame.image.load(spec.image_path)
-            track_mask_img = pygame.image.load(spec.mask_path)
-        except (pygame.error, FileNotFoundError) as e:
-            # Training on a blank (all-wall) track would kill every car on frame 1
-            # forever, so fail loudly instead.
-            hint = "" if pygame.image.get_extended() else \
-                " (this pygame build has no PNG support; reinstall pygame/pygame-ce)"
-            raise RuntimeError(f"Could not load track image '{spec.image_path}' / "
-                               f"mask '{spec.mask_path}': {e}{hint}") from e
+    def _make_views(self, spec: LoadedTrack):
+        """Camera and minimap for one track."""
+        camera = Camera(self.WIDTH - self.SIDEBAR_WIDTH, self.HEIGHT, spec.width, spec.height)
+        minimap = Minimap(self.SIDEBAR_WIDTH - 40, (self.SIDEBAR_WIDTH - 40) * (spec.height / spec.width),
+                          spec.width, spec.height)
+        minimap.set_track_surface(spec.track.surface)
+        return camera, minimap
 
-        track_w, track_h = track_img.get_size()
-        spec.track = Track(track_w, track_h)
-        spec.track.surface.blit(track_img, (0, 0))
-        spec.track.mask_surface.blit(track_mask_img, (0, 0))
-
-        spec.camera = Camera(self.WIDTH - self.SIDEBAR_WIDTH, self.HEIGHT, track_w, track_h)
-        spec.minimap = Minimap(self.SIDEBAR_WIDTH - 40, (self.SIDEBAR_WIDTH - 40) * (track_h / track_w),
-                               track_w, track_h)
-        spec.minimap.set_track_surface(spec.track.surface)
-
-    def _use_spec(self, spec: TrackSpec) -> None:
+    def _use_spec(self, spec: LoadedTrack) -> None:
         """Make ``spec`` the track that is drawn and driven (``self.track`` / camera / minimap)."""
-        self.track, self.camera, self.minimap = spec.track, spec.camera, spec.minimap
+        self.track = spec.track
+        self.camera, self.minimap = self._views[spec.key]
         CarAI.MAX_FRAMES = spec.max_frames
 
     # ------------------------------------------------------------------
@@ -493,7 +414,7 @@ class Engine:
         return per_track.min(axis=0) + MULTI_TRACK_TIEBREAK * per_track.mean(axis=0)
 
     # pragma: no cover
-    def _run_episode(self, genomes: List, config: neat.Config, spec: TrackSpec, start_pos, start_angle,
+    def _run_episode(self, genomes: List, config: neat.Config, spec: LoadedTrack, start_pos, start_angle,
                      checkpoints, count_generation: bool = True, render: bool = True) -> EpisodeResult:
         """Drive every genome on one track until all cars are dead or time runs out.
 
@@ -522,7 +443,7 @@ class Engine:
 
             self.handle_events()
 
-            car_ai.compute(self.track.mask_surface)
+            car_ai.compute(spec.wall_pixels)
             frame_count += 1
 
             frames_left = max(0, CarAI.MAX_FRAMES - frame_count)
@@ -575,7 +496,7 @@ class Engine:
         pts += [(cx + c * d, cy + s * d) for d in np.arange(0, ahead, 5.0)]
         return all(0 <= x < w and 0 <= y < h and not wall[int(y), int(x)] for x, y in pts)
 
-    def _episode_start(self, spec: TrackSpec):
+    def _episode_start(self, spec: LoadedTrack):
         """``(top-left start, angle, checkpoints)`` for this generation's episode on ``spec``.
 
         With ``random_start``, the cars start RANDOM_START_BEHIND_PX behind a random
@@ -585,7 +506,7 @@ class Engine:
         cps = spec.checkpoints
         if not self.random_start or len(cps) < 3:
             return spec.start_pos, spec.start_angle, cps
-        wall = CarAI._get_track_pixels(spec.track.mask_surface) == 255
+        wall = spec.wall_pixels == 255
         mids = np.array([((c[0] + c[2]) / 2, (c[1] + c[3]) / 2) for c in cps], dtype=np.float64)
         n = len(cps)
         for _ in range(20):

@@ -14,7 +14,7 @@ import math
 import os
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
-from src.track_config import register_track  # noqa: E402
+from src.tracks import register_track  # noqa: E402
 
 SPAWN_BEHIND_CP0 = 40   # px; the car spawns this far before the start line
 

@@ -4,7 +4,8 @@
 
 ```
 main.py ──► Engine (src/render/engine.py)
-              │  loads config/track_config.json, track image + collision mask,
+              │  loads tracks via TrackCatalog (src/tracks.py): image, collision
+              │  mask, wall map, checkpoints, start pose;
               │  Hall of Fame (data/hall_of_fame/<track>.pkl)
               ▼
             neat.Population.run(run_simulation, max_generations)
@@ -29,7 +30,8 @@ main.py ──► Engine (src/render/engine.py)
 |---|---|
 | `main.py` | CLI parsing and building the `Engine`. |
 | `play.py` | Manual driving mode (`HumanCar` with its own handling model). |
-| `src/render/engine.py` | Track loading, the NEAT run loop, per-generation stats, Hall of Fame, termination, GUI/terminal output. |
+| `src/tracks.py` | The track catalog (`config/track_config.json`: id ↔ key, entry defaults, `register_track`) and `LoadedTrack` (images, mask, checkpoints, start pose, `wall_pixels`). Owns the wall rule. Used by training, `play.py` and the tools. |
+| `src/render/engine.py` | The NEAT run loop, per-generation stats, Hall of Fame, termination, GUI/terminal output. |
 | `src/ai/car_ai.py` | One generation: builds the cars and inference backend, and runs the per-frame pipeline. |
 | `src/ai/vector_physics.py` | Authoritative physics state for all cars (NumPy arrays): kinematics, collisions, checkpoints, fitness. |
 | `src/gpu/gpu_raycast.py` | Sensor raycasting: a CUDA kernel via CuPy, or a chunked NumPy fallback. |
@@ -55,7 +57,7 @@ main.py ──► Engine (src/render/engine.py)
 
 * `angle` is in degrees, counter-clockwise, with **0 = facing +x (right) and 90 = facing up**. Screen y grows downward, so motion uses `radians(360 - angle)`.
 * `start_pos` in the track config is the **car centre**. The physics stores the top-left corner (`centre - 15`).
-* **Wall rule:** a mask pixel is a wall if its **red channel > 200**. White and pure red are walls; black, grey and blue are road.
+* **Wall rule:** a mask pixel is a wall if its **red channel > 200** (`src/tracks.py`: `WALL_RED_THRESHOLD`, `is_wall_color`, `wall_map`). White and pure red are walls; black, grey and blue are road. Each `LoadedTrack` computes its wall map once (`wall_pixels`), and `CarAI.compute` takes that array.
 
 ## Fitness
 
@@ -110,7 +112,7 @@ All off by default; then a generation is exactly the classic single-track episod
 * **Several training tracks** (`--tracks`): `run_simulation` runs one episode per track
   (`_run_episode`; `CarAI(count_generation=False)` for all but the first, so the
   generation counter advances once). Each track's fitness is scaled to
-  laps (`max_fitness / TrackSpec.lap_scale`, `1000 × checkpoints`); genome fitness is the
+  laps (`max_fitness / LoadedTrack.lap_scale`, `1000 × checkpoints`); genome fitness is the
   **minimum** over tracks plus `0.001 ×` the mean (tie-break). A plain mean was tried and
   rejected: brains raced 40–50 laps round the easiest track at ~100 px/frame and crashed
   within 160 frames elsewhere, and still won. "Survived" means survived every track.

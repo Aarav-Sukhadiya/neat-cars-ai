@@ -3,6 +3,7 @@ import neat
 import os
 from src.ai.car_ai import CarAI
 from src.render.track import Track
+from src.tracks import wall_map
 
 class TestCarAI(unittest.TestCase):
     @classmethod
@@ -40,7 +41,7 @@ class TestCarAI(unittest.TestCase):
         surf = pygame.Surface((1000, 1000))
         surf.fill((0, 0, 0))
         
-        car_ai.compute(surf)
+        car_ai.compute(wall_map(surf))
         
         # We expect remaining cars to decrease or cars list to shrink depending on implementation
         # Actually CarAI doesn't remove cars from list, but counts remaining
@@ -53,7 +54,7 @@ class TestCarAI(unittest.TestCase):
         surf.fill((0, 0, 0))
         car_ai = CarAI(self.genomes, self.config, [400, 400], self.track)
         for _ in range(5):
-            car_ai.compute(surf)
+            car_ai.compute(wall_map(surf))
         vp = car_ai.vector_physics
         alive = np.flatnonzero(vp.alive)
         for i in alive:

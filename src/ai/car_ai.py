@@ -11,12 +11,8 @@ Per frame (:meth:`CarAI.compute`):
    fitness of every surviving car onto its genome.
 """
 
-import json
-import os
-
 import neat
 import numpy as np
-import pygame
 
 from src.ai.vector_physics import VectorizedPhysics
 from src.gpu.gpu_raycast import GPURaycast
@@ -44,15 +40,14 @@ class CarAI:
     _status_printed = False
 
     def __init__(self, genomes, config: neat.Config, start_position: list, track: Track,
-                 checkpoints_path: str = 'data/checkpoints.json', checkpoints: list = None,
+                 checkpoints: list = None,
                  input_scale: float = None, tie_rng: np.random.Generator = None,
                  count_generation: bool = True):
         """
         Args:
             genomes: ``[(key, genome), ...]``; one car per genome.
             start_position: top-left corner of every car's collision box.
-            checkpoints_path: checkpoint JSON, used when ``checkpoints`` is None.
-            checkpoints: checkpoint segments to use instead of loading ``checkpoints_path``.
+            checkpoints: checkpoint segments ``[x1, y1, x2, y2]`` in order (None = none).
             input_scale: multiply sensor distances by this before the networks see them
                 (e.g. ``1 / Car.SENSORS_DRAW_DISTANCE``); None = raw pixel distances.
             tie_rng: if given, an action is picked at random among outputs tied for the
@@ -72,12 +67,7 @@ class CarAI:
         self.best_nn = None
         self.best_index = -1
 
-        self.checkpoints = []
-        if checkpoints is not None:
-            self.checkpoints = list(checkpoints)
-        elif checkpoints_path and os.path.exists(checkpoints_path):
-            with open(checkpoints_path, 'r') as f:
-                self.checkpoints = json.load(f)
+        self.checkpoints = list(checkpoints) if checkpoints is not None else []
 
         self.cars = []
         for _, genome in genomes:
@@ -127,35 +117,6 @@ class CarAI:
                 for hx, hy, d in zip(self._hit_x[i], self._hit_y[i], self._inputs_buf[i])]
 
     # ------------------------------------------------------------------
-    # Track pixel array cache (avoid calling pygame.surfarray every frame)
-    # ------------------------------------------------------------------
-    # One wall map per surface: {id(surface): (surface, pixels)}. Holding the surface
-    # keeps its id from being reused, so the identity check below is safe.
-    _track_pixel_cache = {}
-
-    @staticmethod
-    def _get_track_pixels(track_surface: pygame.Surface) -> np.ndarray:
-        """Return a C-contiguous (H, W) uint8 array where 255 = wall, 0 = drivable.
-
-        A pixel is a wall if its RED channel is > ``Car.WALL_RED_THRESHOLD`` (so white and red are walls).
-        Cached per surface object, so pygame.surfarray is only called once per track (also
-        when training alternates between several tracks).
-        """
-        hit = CarAI._track_pixel_cache.get(id(track_surface))
-        if hit is not None and hit[0] is track_surface:
-            return hit[1]
-        r_shift = track_surface.get_shifts()[0]
-        packed = pygame.surfarray.array2d(track_surface).T   # (W,H) -> (H,W), F-order
-        r_channel = (packed >> r_shift) & 0xFF
-        wall = (r_channel > Car.WALL_RED_THRESHOLD).astype(np.uint8) * 255
-        # CUDA kernel indexes [iy * track_w + ix], so force row-major layout.
-        pixels = np.ascontiguousarray(wall)
-        if len(CarAI._track_pixel_cache) >= 32:           # bound memory in long test runs
-            CarAI._track_pixel_cache.clear()
-        CarAI._track_pixel_cache[id(track_surface)] = (track_surface, pixels)
-        return pixels
-
-    # ------------------------------------------------------------------
     # Main compute loop
     # ------------------------------------------------------------------
 
@@ -167,15 +128,18 @@ class CarAI:
         noise = self.tie_rng.random(outputs.shape)
         return np.argmax(np.where(tied, noise, -1.0), axis=1)
 
-    def compute(self, track: pygame.Surface) -> None:
-        """Advance every alive car by one frame (see module docstring for the pipeline)."""
+    def compute(self, track_pixels: np.ndarray) -> None:
+        """Advance every alive car by one frame (see module docstring for the pipeline).
+
+        Args:
+            track_pixels: the track's wall map (:func:`src.tracks.wall_map`, or
+                ``LoadedTrack.wall_pixels``): C-contiguous (H, W) uint8, 255 = wall.
+        """
         vp = self.vector_physics
         alive_indices = np.flatnonzero(vp.alive)
         if len(alive_indices) == 0:
             self.remaining_cars = 0
             return
-
-        track_pixels = self._get_track_pixels(track)
 
         # 1. Raycast sensors for alive cars, written straight into the input buffer.
         distances, hit_x, hit_y = self._gpu_raycast.compute(

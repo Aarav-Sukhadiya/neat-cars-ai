@@ -39,7 +39,7 @@ import zlib
 import numpy as np
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
-from src.track_config import register_track  # noqa: E402
+from src.tracks import register_track  # noqa: E402
 
 STEP = 5.0                   # px between centreline samples
 CHECKPOINT_SPACING = 150.0   # px of centreline between checkpoints

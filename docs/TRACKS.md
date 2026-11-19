@@ -31,12 +31,15 @@
 |---|---|
 | `current_track` | Used when `--track` is not given. |
 | `tracks` | Order matters: `--track N` selects the N-th entry. |
-| `image` | Visual image (required). |
+| `image` | Visual image. **Required.** |
 | `mask` | Collision image (optional, defaults to `image`). |
-| `checkpoints` | Checkpoint JSON path. |
-| `max_frames` | Episode length in frames (60 frames = 1 virtual second). |
-| `start_pos` | Spawn point = the **car centre**, in image pixels. |
-| `start_angle` | Spawn heading in degrees, counter-clockwise: `0` = right, `90` = up, `180` = left, `270` = down. |
+| `checkpoints` | Checkpoint JSON path (optional: absent means no checkpoints and distance-based fitness; a path that can't be read is an error). |
+| `max_frames` | Episode length in frames, 60 frames = 1 virtual second (optional, default 7200). |
+| `start_pos` | Spawn point = the **car centre**, in image pixels. **Required.** |
+| `start_angle` | Spawn heading in degrees, counter-clockwise: `0` = right, `90` = up, `180` = left, `270` = down (optional, default 0). |
+| `name` | Display name (optional, defaults to the key). |
+
+Training, `play.py` and `tools/validate_track.py` all load entries through `src/tracks.py`, so they apply the same defaults. A missing required field or an unreadable file stops with an error naming the track and the file.
 
 ## Rules for good checkpoints
 

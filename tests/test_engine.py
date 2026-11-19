@@ -16,6 +16,7 @@ from src.ai.car_ai import CarAI
 from src.render.car import Car
 from src.render import engine as engine_mod
 from src.render.engine import Engine, StagnationTermination, SuccessTermination
+from src.tracks import TrackError
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 NEAT_CONFIG = os.path.join(ROOT, "config", "neat_config.ini")
@@ -43,7 +44,7 @@ def workdir(tmp_path, monkeypatch):
     cfg = {
         "current_track": "open",
         "tracks": {
-            "other": {"image": "missing.bmp", "checkpoints": "cps.json"},
+            "other": {"image": "missing.bmp", "checkpoints": "cps.json", "start_pos": [200, 500]},
             "open": {"name": "Open", "image": "track.bmp", "checkpoints": "cps.json",
                      "max_frames": 30, "start_pos": [200, 500], "start_angle": 0},
         },
@@ -81,7 +82,7 @@ def test_invalid_track_id_raises(workdir):
 
 def test_missing_track_image_raises(workdir):
     # Previously this silently trained on a blank all-wall track.
-    with pytest.raises(RuntimeError, match="missing.bmp"):
+    with pytest.raises(TrackError, match="missing.bmp"):
         Engine(NEAT_CONFIG, False, 1, headless=True, track_id=0)
 
 

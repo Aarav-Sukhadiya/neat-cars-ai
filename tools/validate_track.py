@@ -3,8 +3,9 @@
     python tools/validate_track.py            # all tracks
     python tools/validate_track.py 2 3        # only track ids 2 and 3
 
-Checks, using the same wall rule as training (red channel > 200 on the mask):
-  * the image / mask / checkpoints files exist and load
+Tracks are loaded exactly as training loads them (src/tracks.py), so the same wall
+rule (red channel > 200 on the mask) and the same defaults apply. Checks:
+  * the entry loads (required fields present, image / mask / checkpoints readable)
   * the start pose does not overlap a wall, and the road ahead is not blocked
   * gaps between consecutive checkpoint midpoints (large gaps starve cars,
     which die after 300 frames without a checkpoint)
@@ -14,7 +15,6 @@ Checks, using the same wall rule as training (red channel > 200 on the mask):
 Exit code is 1 if any ERROR was found.
 """
 
-import json
 import math
 import os
 import sys
@@ -24,17 +24,12 @@ import pygame
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 from src.render.car import Car  # noqa: E402
+from src.tracks import TRACK_CONFIG_PATH, TrackCatalog, TrackError, load_entry  # noqa: E402
 
-CONFIG_PATH = "config/track_config.json"
+CONFIG_PATH = TRACK_CONFIG_PATH
 MAX_GAP = 800              # px between consecutive checkpoint midpoints
 MIN_CLEAR_AHEAD = 60       # px of road required in front of the spawn point
 LONG_FACTOR = 3.0          # checkpoint longer than this x the median is suspicious
-
-
-def wall_map(path):
-    surf = pygame.image.load(path)
-    packed = pygame.surfarray.array3d(surf)          # (W, H, 3)
-    return (packed[:, :, 0] > Car.WALL_RED_THRESHOLD).T   # (H, W) True = wall
 
 
 def _segments_cross(a, b):
@@ -51,20 +46,15 @@ def _is_wall(wall, x, y):
 
 def validate(key, entry):
     errors, warnings = [], []
-    for field in ("image", "checkpoints"):
-        if field not in entry or not os.path.exists(entry[field]):
-            errors.append(f"missing {field} file: {entry.get(field)}")
-    mask_path = entry.get("mask", entry.get("image"))
-    if errors:
-        return errors, warnings
     try:
-        wall = wall_map(mask_path)
-    except pygame.error as e:
-        return [f"cannot load mask {mask_path}: {e}"], warnings
+        loaded = load_entry(key, entry)
+    except TrackError as e:
+        return [str(e)], warnings
+    wall = loaded.wall_pixels == 255
 
     # --- Start pose (start_pos is the car centre; corners as in VectorizedPhysics) ---
-    sx, sy = entry.get("start_pos", [200, 950])
-    ang = entry.get("start_angle", 0)
+    sx, sy = loaded.start_centre
+    ang = loaded.start_angle
     r = math.radians(360 - ang)
     c, s = math.cos(r), math.sin(r)
     hx, hy = Car.CAR_SIZE_X / 2, Car.CAR_SIZE_Y / 2
@@ -78,8 +68,7 @@ def validate(key, entry):
         errors.append(f"only {clear}px of road ahead of the start pose (heading {ang} deg)")
 
     # --- Checkpoints ---
-    with open(entry["checkpoints"]) as f:
-        cps = json.load(f)
+    cps = loaded.checkpoints
     if not cps:
         warnings.append("no checkpoints (training falls back to distance-based fitness)")
         return errors, warnings
@@ -108,8 +97,11 @@ def validate(key, entry):
 
 def main(argv):
     pygame.init()
-    with open(CONFIG_PATH) as f:
-        tracks = json.load(f)["tracks"]
+    try:
+        tracks = TrackCatalog(CONFIG_PATH).entries
+    except TrackError as e:
+        print(f"ERROR: {e}")
+        return 1
     keys = list(tracks)
     ids = [int(a) for a in argv] if argv else range(len(keys))
 

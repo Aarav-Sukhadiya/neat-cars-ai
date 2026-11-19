@@ -10,10 +10,10 @@ Generalisation example: train on the generated tracks, watch two held-out tracks
 """
 
 import argparse
-import json
 import sys
 
-from src.render.engine import Engine, TRACK_CONFIG_PATH
+from src.render.engine import Engine
+from src.tracks import track_help
 
 NEAT_CONFIG_PATH = "config/neat_config.ini"
 ENABLE_NEAT_REPORTERS = True   # neat-python stdout stats + checkpoints (GUI mode only)
@@ -21,12 +21,7 @@ MAX_SIMULATIONS = 1000         # generation limit (ignored with --infinite)
 
 
 def _track_help() -> str:
-    try:
-        with open(TRACK_CONFIG_PATH) as f:
-            tracks = json.load(f).get("tracks", {})
-        return "Track ID: " + ", ".join(f"{i}={t.get('name', k)}" for i, (k, t) in enumerate(tracks.items()))
-    except (OSError, ValueError):
-        return "Track ID to load"
+    return track_help(fallback="Track ID to load")
 
 
 def _id_list(text: str) -> list:

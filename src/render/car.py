@@ -12,6 +12,7 @@ import math
 import pygame
 from src.render.colors import Color
 from src.render.track import Track
+from src.tracks import is_wall_color
 
 
 class Action:
@@ -32,10 +33,6 @@ class Car:
 
     DEFAULT_SPEED = 10
     DEFAULT_ANGLE = 0
-
-    # Wall rule shared by training, manual mode and the tools: a pixel is a wall when
-    # its red channel is above this (so white and red are walls; black, grey, blue are road).
-    WALL_RED_THRESHOLD = 200
 
     # Sensor ray directions relative to the car heading (degrees). These are the
     # network's 7 inputs, in order. Shared with the GPU raycaster.
@@ -104,8 +101,8 @@ class Car:
 
     @staticmethod
     def is_wall(track: pygame.Surface, x: int, y: int) -> bool:
-        """True if pixel (x, y) of the collision surface is a wall (see ``WALL_RED_THRESHOLD``)."""
-        return track.get_at((x, y))[0] > Car.WALL_RED_THRESHOLD
+        """True if pixel (x, y) of the collision surface is a wall (:func:`src.tracks.is_wall_color`)."""
+        return is_wall_color(track.get_at((x, y)))
 
     def check_collision(self, track: pygame.Surface) -> bool:
         """Kill the car if any corner is off the track surface or on a wall pixel."""

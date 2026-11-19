@@ -16,7 +16,7 @@ import pygame
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 from src.spline import spline_points  # noqa: E402
-from src.track_config import register_track  # noqa: E402
+from src.tracks import register_track  # noqa: E402
 
 pygame.init()
 infoObject = pygame.display.Info()

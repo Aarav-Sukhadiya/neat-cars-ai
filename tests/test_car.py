@@ -146,24 +146,3 @@ def test_sensor_stops_at_non_white_wall():
     (hit_x, _), distance = car.sensors[-1]
     assert hit_x == 300
     assert distance == 200
-
-
-def test_play_load_track_uses_collision_mask(tmp_path):
-    """Regression: manual mode ignored the track's ``mask`` and collided with the visual image."""
-    import importlib.util
-    spec = importlib.util.spec_from_file_location("play", "play.py")
-    play = importlib.util.module_from_spec(spec)
-    spec.loader.exec_module(play)
-
-    pygame.init()
-    visual = pygame.Surface((100, 100)); visual.fill((255, 0, 0))   # red decoration
-    mask = pygame.Surface((100, 100)); mask.fill((0, 0, 0))         # ...that is road
-    pygame.image.save(visual, str(tmp_path / "v.bmp"))
-    pygame.image.save(mask, str(tmp_path / "m.bmp"))
-
-    track = play.load_track({"image": str(tmp_path / "v.bmp"), "mask": str(tmp_path / "m.bmp")})
-    assert track.surface.get_at((50, 50))[:3] == (255, 0, 0)
-    assert track.mask_surface.get_at((50, 50))[:3] == (0, 0, 0)
-
-    no_mask = play.load_track({"image": str(tmp_path / "v.bmp")})
-    assert no_mask.mask_surface.get_at((50, 50))[:3] == (255, 0, 0)   # defaults to the image

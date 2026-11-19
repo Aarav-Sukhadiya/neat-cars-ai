@@ -320,24 +320,26 @@ class Test4_Integration(unittest.TestCase):
         """CarAI.compute() must run without errors using the GPU pipeline."""
         from src.render.track import Track
         from src.ai.car_ai import CarAI
+        from src.tracks import wall_map
         config  = _make_neat_config()
         genomes = _make_population(config, n=10)
         track   = Track(400, 300)
         car_ai  = CarAI(genomes, config, [200, 150], track)
         self.assertEqual(len(car_ai.cars), 10)
-        car_ai.compute(self.surf)
+        car_ai.compute(wall_map(self.surf))
         self.assertGreaterEqual(car_ai.remaining_cars, 0)
 
     def test_fitness_accumulates(self):
         """After 10 steps at least one car should have non-zero fitness."""
         from src.render.track import Track
         from src.ai.car_ai import CarAI
+        from src.tracks import wall_map
         config  = _make_neat_config()
         genomes = _make_population(config, n=5)
         track   = Track(400, 300)
         car_ai  = CarAI(genomes, config, [200, 150], track)
         for _ in range(10):
-            car_ai.compute(self.surf)
+            car_ai.compute(wall_map(self.surf))
         fitnesses = [g.fitness for _, g in genomes]
         # Under the new checkpoint system, initial fitness is negative (0 - dist_to_next)
         # Without checkpoints, fitness is positive (distance driven). With checkpoints it is negative until crossed.

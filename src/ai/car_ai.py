@@ -44,8 +44,26 @@ class CarAI:
     _status_printed = False
 
     def __init__(self, genomes, config: neat.Config, start_position: list, track: Track,
-                 checkpoints_path: str = 'data/checkpoints.json'):
-        CarAI.TOTAL_GENERATIONS += 1
+                 checkpoints_path: str = 'data/checkpoints.json', checkpoints: list = None,
+                 input_scale: float = None, tie_rng: np.random.Generator = None,
+                 count_generation: bool = True):
+        """
+        Args:
+            genomes: ``[(key, genome), ...]``; one car per genome.
+            start_position: top-left corner of every car's collision box.
+            checkpoints_path: checkpoint JSON, used when ``checkpoints`` is None.
+            checkpoints: checkpoint segments to use instead of loading ``checkpoints_path``.
+            input_scale: multiply sensor distances by this before the networks see them
+                (e.g. ``1 / Car.SENSORS_DRAW_DISTANCE``); None = raw pixel distances.
+            tie_rng: if given, an action is picked at random among outputs tied for the
+                maximum (instead of always the lowest index, i.e. "turn left").
+            count_generation: advance ``TOTAL_GENERATIONS`` (False for extra episodes
+                of the same generation, e.g. other training tracks or evaluation).
+        """
+        if count_generation:
+            CarAI.TOTAL_GENERATIONS += 1
+        self.input_scale = input_scale
+        self.tie_rng = tie_rng
 
         self.genomes = genomes
         self.config = config
@@ -55,7 +73,9 @@ class CarAI:
         self.best_index = -1
 
         self.checkpoints = []
-        if checkpoints_path and os.path.exists(checkpoints_path):
+        if checkpoints is not None:
+            self.checkpoints = list(checkpoints)
+        elif checkpoints_path and os.path.exists(checkpoints_path):
             with open(checkpoints_path, 'r') as f:
                 self.checkpoints = json.load(f)
 
@@ -109,29 +129,43 @@ class CarAI:
     # ------------------------------------------------------------------
     # Track pixel array cache (avoid calling pygame.surfarray every frame)
     # ------------------------------------------------------------------
-    _cached_track_surface = None
-    _cached_track_pixels = None
+    # One wall map per surface: {id(surface): (surface, pixels)}. Holding the surface
+    # keeps its id from being reused, so the identity check below is safe.
+    _track_pixel_cache = {}
 
     @staticmethod
     def _get_track_pixels(track_surface: pygame.Surface) -> np.ndarray:
         """Return a C-contiguous (H, W) uint8 array where 255 = wall, 0 = drivable.
 
-        A pixel is a wall if its RED channel is > 200 (so white and red are walls).
-        Cached per surface object so pygame.surfarray is only called when the track changes.
+        A pixel is a wall if its RED channel is > ``Car.WALL_RED_THRESHOLD`` (so white and red are walls).
+        Cached per surface object, so pygame.surfarray is only called once per track (also
+        when training alternates between several tracks).
         """
-        if CarAI._cached_track_surface is not track_surface:
-            r_shift = track_surface.get_shifts()[0]
-            packed = pygame.surfarray.array2d(track_surface).T   # (W,H) -> (H,W), F-order
-            r_channel = (packed >> r_shift) & 0xFF
-            wall = (r_channel > 200).astype(np.uint8) * 255
-            # CUDA kernel indexes [iy * track_w + ix], so force row-major layout.
-            CarAI._cached_track_pixels = np.ascontiguousarray(wall)
-            CarAI._cached_track_surface = track_surface
-        return CarAI._cached_track_pixels
+        hit = CarAI._track_pixel_cache.get(id(track_surface))
+        if hit is not None and hit[0] is track_surface:
+            return hit[1]
+        r_shift = track_surface.get_shifts()[0]
+        packed = pygame.surfarray.array2d(track_surface).T   # (W,H) -> (H,W), F-order
+        r_channel = (packed >> r_shift) & 0xFF
+        wall = (r_channel > Car.WALL_RED_THRESHOLD).astype(np.uint8) * 255
+        # CUDA kernel indexes [iy * track_w + ix], so force row-major layout.
+        pixels = np.ascontiguousarray(wall)
+        if len(CarAI._track_pixel_cache) >= 32:           # bound memory in long test runs
+            CarAI._track_pixel_cache.clear()
+        CarAI._track_pixel_cache[id(track_surface)] = (track_surface, pixels)
+        return pixels
 
     # ------------------------------------------------------------------
     # Main compute loop
     # ------------------------------------------------------------------
+
+    def _choose_actions(self, outputs: np.ndarray) -> np.ndarray:
+        """argmax of each row; with ``tie_rng``, ties for the maximum are broken at random."""
+        if self.tie_rng is None:
+            return np.argmax(outputs, axis=1)
+        tied = outputs == outputs.max(axis=1, keepdims=True)
+        noise = self.tie_rng.random(outputs.shape)
+        return np.argmax(np.where(tied, noise, -1.0), axis=1)
 
     def compute(self, track: pygame.Surface) -> None:
         """Advance every alive car by one frame (see module docstring for the pipeline)."""
@@ -154,13 +188,14 @@ class CarAI:
                 self.cars[i].sensors = self.get_sensors(i)
 
         # 2. Batched inference for alive cars only.
+        net_inputs = self._inputs_buf if self.input_scale is None else self._inputs_buf * np.float32(self.input_scale)
         if self._gpu_inference is not None:
-            all_outputs = self._gpu_inference.activate_all(self._inputs_buf, rows=alive_indices)
+            all_outputs = self._gpu_inference.activate_all(net_inputs, rows=alive_indices)
         else:
-            all_outputs = np.array([self.nets[i].activate(self._inputs_buf[i].tolist())
+            all_outputs = np.array([self.nets[i].activate(net_inputs[i].tolist())
                                     for i in alive_indices], dtype=np.float32)
 
-        choices = np.argmax(all_outputs, axis=1)
+        choices = self._choose_actions(all_outputs)
 
         # 3. Physics step.
         full_choices = np.zeros(len(self.cars), dtype=np.int32)

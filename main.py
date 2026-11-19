@@ -3,6 +3,7 @@
     python main.py [--track ID | --tracks IDS] [--headless | --visual] [--infinite]
                    [--target-survival PCT] [--eval-tracks IDS [--eval-every N]]
                    [--normalize-inputs] [--random-start] [--seed N] [--reference-brain PKL]
+                   [--pop N] [--generations N]
 
 Generalisation example: train on the generated tracks, watch two held-out tracks:
 
@@ -65,16 +66,25 @@ def main() -> None:
                              "on each training track as a fixed yardstick next to the best evolved car.")
     parser.add_argument('--seed', type=int, default=None,
                         help="Seed for --random-start and tie-breaking.")
+    parser.add_argument('--pop', type=int, default=None, metavar="N",
+                        help="Cars per generation (default: pop_size in config/neat_config.ini).")
+    parser.add_argument('--generations', type=int, default=MAX_SIMULATIONS, metavar="N",
+                        help=f"Generation limit (default {MAX_SIMULATIONS}; ignored with --infinite).")
     args = parser.parse_args()
     if args.eval_every < 1:
         parser.error("--eval-every must be at least 1")
+    if args.pop is not None and args.pop < 2:
+        parser.error("--pop must be at least 2")
+    if args.generations < 1:
+        parser.error("--generations must be at least 1")
 
     try:
-        engine = Engine(NEAT_CONFIG_PATH, ENABLE_NEAT_REPORTERS, MAX_SIMULATIONS, headless=args.headless,
+        engine = Engine(NEAT_CONFIG_PATH, ENABLE_NEAT_REPORTERS, args.generations, headless=args.headless,
                         track_id=args.track, infinite=args.infinite, target_survival=args.target_survival,
                         train_track_ids=args.tracks, eval_track_ids=args.eval_tracks,
                         eval_every=args.eval_every, normalize_inputs=args.normalize_inputs,
-                        random_start=args.random_start, seed=args.seed, reference_brain=args.reference_brain)
+                        random_start=args.random_start, seed=args.seed, reference_brain=args.reference_brain,
+                        pop_size=args.pop)
     except (ValueError, RuntimeError, OSError) as e:
         sys.exit(f"Error: {e}")
     engine.run()

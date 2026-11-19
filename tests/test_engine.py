@@ -245,3 +245,17 @@ def test_other_tracks_hall_of_fame_is_not_used(workdir, capsys):
     capsys.readouterr()
     run_keys = {g.key for g in pop.population.values()}
     assert engine.memory.hall_of_fame and all(g.key in run_keys for _, g in engine.memory.hall_of_fame)
+
+
+def test_pop_size_overrides_the_neat_config(workdir, monkeypatch, capsys):
+    engine = Engine(NEAT_CONFIG, False, 1, headless=True, infinite=True, pop_size=6)
+    seen = {}
+
+    def run(self, fitness_function, n=None):
+        seen["n"] = len(self.population)
+        raise KeyboardInterrupt
+
+    monkeypatch.setattr(neat.Population, "run", run)
+    engine.start_ai()
+    capsys.readouterr()
+    assert seen["n"] == 6

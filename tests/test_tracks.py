@@ -1,6 +1,7 @@
 """Tests for src/tracks.py: the track catalog, loaded tracks and the wall rule."""
 
 import json
+import os
 
 import numpy as np
 import pygame
@@ -151,3 +152,22 @@ def test_every_configured_track_loads():
             pytest.skip("pygame built without PNG support")
         t = catalog.load(key)
         assert t.checkpoints and t.wall_pixels.shape == (t.height, t.width)
+
+
+def test_set_current_and_unregister(catalog_path, tmp_path):
+    from src.tracks import set_current_track, unregister_track
+    set_current_track("a", catalog_path)
+    assert TrackCatalog(catalog_path).current_key == "a"
+    with pytest.raises(TrackError):
+        set_current_track("zzz", catalog_path)
+
+    entry = unregister_track("a", catalog_path)               # shared image: never deleted
+    catalog = TrackCatalog(catalog_path)
+    assert entry["name"] == "Track A" and catalog.keys == ["b"] and catalog.current_key == "b"
+    assert os.path.exists(entry["image"])
+
+    unregister_track("b", catalog_path, delete_files=True)    # last user of its files: deleted
+    assert TrackCatalog(catalog_path).keys == [] and not os.path.exists(entry["image"])
+    assert not os.path.exists(tmp_path / "cps.json")
+    with pytest.raises(TrackError):
+        unregister_track("b", catalog_path)

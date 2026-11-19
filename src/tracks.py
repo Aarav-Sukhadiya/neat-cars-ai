@@ -224,3 +224,40 @@ def register_track(key: str, fields: dict, defaults: dict = None,
     with open(config_path, "w") as f:
         json.dump(cfg, f, indent=4)
     return list(cfg["tracks"]).index(key)
+
+
+def set_current_track(key: str, config_path: str = TRACK_CONFIG_PATH) -> None:
+    """Make ``key`` the track used when no track id is given."""
+    with open(config_path, "r") as f:
+        cfg = json.load(f)
+    if key not in cfg.get("tracks", {}):
+        raise TrackError(f"No track '{key}' in '{config_path}'.")
+    cfg["current_track"] = key
+    with open(config_path, "w") as f:
+        json.dump(cfg, f, indent=4)
+
+
+def unregister_track(key: str, config_path: str = TRACK_CONFIG_PATH, delete_files: bool = False) -> dict:
+    """Remove ``key`` from the track config and return its entry.
+
+    Later tracks' ids shift down by one. If it was ``current_track``, the first remaining
+    track becomes current. With ``delete_files``, its image / mask / checkpoint files are
+    deleted too, unless another track uses them.
+    """
+    with open(config_path, "r") as f:
+        cfg = json.load(f)
+    tracks = cfg.get("tracks", {})
+    if key not in tracks:
+        raise TrackError(f"No track '{key}' in '{config_path}'.")
+    entry = tracks.pop(key)
+    if cfg.get("current_track") == key:
+        cfg["current_track"] = next(iter(tracks), "")
+    with open(config_path, "w") as f:
+        json.dump(cfg, f, indent=4)
+    if delete_files:
+        in_use = {v for e in tracks.values() for k, v in e.items() if k in ("image", "mask", "checkpoints")}
+        for name in ("image", "mask", "checkpoints"):
+            path = entry.get(name)
+            if path and path not in in_use and os.path.exists(path):
+                os.remove(path)
+    return entry

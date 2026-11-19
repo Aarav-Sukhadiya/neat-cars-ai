@@ -69,7 +69,8 @@ class Engine:
                  train_track_ids: Optional[List[int]] = None, eval_track_ids: Optional[List[int]] = None,
                  eval_every: int = 5, normalize_inputs: bool = False, random_start: bool = False,
                  seed: Optional[int] = None, track_config_path: str = TRACK_CONFIG_PATH,
-                 data_dir: str = "data", reference_brain: Optional[str] = None):
+                 data_dir: str = "data", reference_brain: Optional[str] = None,
+                 pop_size: Optional[int] = None):
         """
         Args:
             neat_config_path: Path to the neat-python config file.
@@ -94,6 +95,7 @@ class Engine:
             reference_brain: A brain file (e.g. ``data/edited/fixed_brain.pkl``) driven every
                 generation, unchanged, on each training track from the population's start
                 pose, as a fixed yardstick. Never part of the population; always raw inputs.
+            pop_size: Cars per generation (None = ``pop_size`` in the NEAT config).
             data_dir: Where the run's files go (Hall of Fame, best brain, validation log,
                 NEAT checkpoints); see :mod:`src.ai.run_memory`.
 
@@ -125,6 +127,7 @@ class Engine:
         self.infinite = infinite
         self.target_survival = target_survival
         self.data_dir = data_dir
+        self.pop_size = pop_size
         self.title = "Neat Cars"
 
         self.normalize_inputs = normalize_inputs
@@ -226,6 +229,8 @@ class Engine:
             neat.DefaultStagnation,
             self.neat_config_path
         )
+        if self.pop_size:
+            config.pop_size = self.pop_size
 
         self.population = neat.Population(config)
 

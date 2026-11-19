@@ -42,13 +42,48 @@ def _max_speed(vp) -> float:
 
 
 class EventPump(EpisodeObserver):
-    """Draws nothing; keeps the window responsive (held-out evaluation in GUI mode)."""
+    """Draws nothing; keeps the window responsive."""
 
     def __init__(self, engine):
         self.engine = engine
 
     def on_frame(self, frame: Frame) -> None:
         self.engine.handle_events()
+
+    def on_end(self, frame: Frame) -> None:
+        self.engine.handle_events()
+
+
+class ProgressPump(EventPump):
+    """For episodes that aren't drawn (the reference car's own run, held-out tests): keeps
+    the window responsive and shows a progress box over the last drawn frame."""
+
+    EVERY = 10                      # redraw the box every N frames
+
+    def __init__(self, engine, label: str):
+        super().__init__(engine)
+        self.label = label
+
+    def on_start(self, car_ai, track) -> None:
+        self._draw(0, 1)
+
+    def on_frame(self, frame: Frame) -> None:
+        self.engine.handle_events()
+        if frame.frame % self.EVERY == 0:
+            self._draw(frame.frame, frame.max_frames)
+
+    def _draw(self, done: int, total: int) -> None:
+        screen = self.engine.screen
+        if screen is None:
+            return
+        w = 460
+        rect = pygame.Rect((self.engine.WIDTH - self.engine.SIDEBAR_WIDTH - w) // 2, 124, w, 64)   # under the banner
+        pygame.draw.rect(screen, theme.BG, rect, border_radius=10)
+        pygame.draw.rect(screen, theme.EDGE, rect, width=1, border_radius=10)
+        theme.text(screen, self.label, (rect.x + 16, rect.y + 10), 15, theme.TEXT, bold=True)
+        theme.bar(screen, (rect.x + 16, rect.y + 40, rect.w - 150, 8), done / max(1, total), theme.ACCENT)
+        theme.text(screen, f"{done:,} / {total:,} frames", (rect.right - 16, rect.y + 44), 12, theme.MUTED, "midright")
+        pygame.display.update(rect)
 
 
 class TerminalDisplay(EpisodeObserver):
@@ -65,6 +100,11 @@ class TerminalDisplay(EpisodeObserver):
             return
         self._last_print = now
         sys.stdout.write(self.render(frame))
+        sys.stdout.flush()
+
+    def on_end(self, frame: Frame) -> None:
+        self.engine.handle_events()
+        sys.stdout.write(self.render(frame))       # the final state, however short the episode was
         sys.stdout.flush()
 
     def render(self, frame: Frame) -> str:
@@ -151,6 +191,31 @@ class WindowDisplay(EpisodeObserver):
         e.handle_events()
         self.draw(frame, lead)
 
+    def on_end(self, frame: Frame) -> None:
+        """Draw the final state with a banner that stays up until the next episode starts
+        (NEAT breeds the next generation in between)."""
+        e, car_ai = self.engine, frame.car_ai
+        e.handle_events()
+        secs = frame.frame / SIM_FPS
+        if car_ai.remaining_cars == 0:
+            what = f"All {len(car_ai.cars):,} cars crashed after {secs:.1f} s"
+        else:
+            what = f"Time up: {car_ai.remaining_cars:,} of {len(car_ai.cars):,} cars survived"
+        episode = e.current_episode
+        if episode and episode[0] + 1 < episode[1]:
+            nxt = f"next: {e.train_specs[episode[0] + 1].name}"
+        else:
+            nxt = f"breeding generation {e.generation + 1}"
+        self.draw(frame, _lead_car(car_ai.vector_physics), banner=f"{what}  ·  {nxt}")
+
+    def _draw_banner(self, screen, text: str) -> None:
+        f = theme.font(16, bold=True)
+        w = f.size(text)[0] + 48
+        rect = pygame.Rect((self.engine.WIDTH - self.engine.SIDEBAR_WIDTH - w) // 2, 70, w, 42)
+        pygame.draw.rect(screen, theme.BG, rect, border_radius=10)
+        pygame.draw.rect(screen, theme.WARN, rect, width=2, border_radius=10)
+        theme.text(screen, text, rect.center, 16, theme.TEXT, "center", bold=True)
+
     def _draw_reference(self, screen, cam, ref_ai) -> None:
         """The reference car: gold with a dark outline, gold sensor rays and a "REF" label."""
         car = ref_ai.cars[0]
@@ -214,7 +279,7 @@ class WindowDisplay(EpisodeObserver):
                 pygame.draw.rect(screen, color, (rect.x + 12, y + 3, 12, 12), border_radius=3)
             theme.text(screen, t, (rect.x + 32, y), 13, theme.TEXT if color else theme.MUTED)
 
-    def draw(self, frame: Frame, lead) -> None:  # pragma: no cover
+    def draw(self, frame: Frame, lead, banner: str = None) -> None:  # pragma: no cover
         e, car_ai = self.engine, frame.car_ai
         screen, cam = e.screen, e.camera
         screen.fill(theme.BG)
@@ -247,4 +312,6 @@ class WindowDisplay(EpisodeObserver):
                        highlights=[(r.cars[0].center, REFERENCE_COLOR) for r in frame.companions])
         self._draw_legend(screen, frame)
         self.sidebar.draw(screen, (track_w, 0, e.SIDEBAR_WIDTH, e.HEIGHT), frame, e, lead)
+        if banner:
+            self._draw_banner(screen, banner)
         pygame.display.update()

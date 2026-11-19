@@ -53,13 +53,17 @@ class Frame:
 
 
 class EpisodeObserver:
-    """Hook between frames. The default does nothing (e.g. held-out evaluation)."""
+    """Hooks into an episode. The default does nothing (e.g. headless held-out evaluation)."""
 
     def on_start(self, car_ai: CarAI, track: LoadedTrack) -> None:
         pass
 
     def on_frame(self, frame: Frame) -> None:
-        pass
+        """After every frame the episode continues past."""
+
+    def on_end(self, frame: Frame) -> None:
+        """Once, after the last frame (every car crashed, or time ran out), even if the
+        episode lasted a single frame."""
 
 
 def run_episode(genomes: List, config: neat.Config, track: LoadedTrack,
@@ -74,7 +78,8 @@ def run_episode(genomes: List, config: neat.Config, track: LoadedTrack,
         start: start pose (default: the track's configured start).
         max_frames: episode length (default: the track's ``max_frames``).
         input_scale, tie_rng, backend: passed to :class:`CarAI` (see :class:`~src.ai.brain.PopulationBrain`).
-        observer: called after every frame the episode continues past.
+        observer: ``on_frame`` after every frame the episode continues past, ``on_end``
+            once after the last one.
         companions: genomes driven alongside on the same track and start, for display only
             (e.g. a fixed reference brain): each in its own :class:`CarAI` with raw inputs,
             visible to the observer as ``Frame.companions``. They are not in the result, don't
@@ -107,6 +112,9 @@ def run_episode(genomes: List, config: neat.Config, track: LoadedTrack,
         median = float(np.median(vp.max_fitness.astype(np.float64))) if n else 0.0
         peak_median = max(peak_median, median)
         observer.on_frame(Frame(car_ai, track, frame, frames_left, max_frames, median, companion_ais))
+
+    median = float(np.median(vp.max_fitness.astype(np.float64))) if n else 0.0
+    observer.on_end(Frame(car_ai, track, frame, frames_left, max_frames, median, companion_ais))
 
     return EpisodeResult(
         fitness=vp.max_fitness.copy(), alive=vp.alive.copy(),

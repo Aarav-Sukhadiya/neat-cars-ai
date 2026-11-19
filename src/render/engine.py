@@ -44,7 +44,7 @@ from src.ai.vector_physics import pose_is_clear
 from src.track_geometry import SPAWN_BEHIND_PX, checkpoint_midpoint, heading_deg, spawn_behind
 from src.render.camera import Camera
 from src.render.car import Car
-from src.render.displays import SIM_FPS, EventPump, TerminalDisplay, WindowDisplay
+from src.render.displays import SIM_FPS, ProgressPump, TerminalDisplay, WindowDisplay
 from src.render.minimap import Minimap
 from src.tracks import TRACK_CONFIG_PATH, LoadedTrack, TrackCatalog
 
@@ -280,6 +280,7 @@ class Engine:
 
     def run_simulation(self, genomes: List, config: neat.Config) -> None:
         """NEAT fitness function: simulate one generation and record its statistics."""
+        self.handle_events()                  # events that arrived while NEAT bred this generation
         if self.memory.hall_of_fame and self.population.generation == 0:
             genomes = self._inject_hall_of_fame(config)
         gen = self.generation = self.population.generation + 1
@@ -336,7 +337,7 @@ class Engine:
         (held-out evaluation: nothing is drawn, the window only stays responsive)."""
         companions = []
         if not render:
-            observer = None if self.HEADLESS else EventPump(self)
+            observer = None if self.HEADLESS else ProgressPump(self, f"Held-out test: {spec.name}")
         else:
             self._use_spec(spec)
             observer = TerminalDisplay(self) if self.HEADLESS else WindowDisplay(self)
@@ -382,7 +383,7 @@ class Engine:
         tracks = {}
         for spec, start, r in zip(self.train_specs, starts, results):
             ref = run_episode([(-1, copy.deepcopy(self.reference))], config, spec, start,
-                              observer=None if self.HEADLESS else EventPump(self))
+                              observer=None if self.HEADLESS else ProgressPump(self, f"Reference car: {spec.name}"))
             n_cp = max(1, len(spec.checkpoints))
             tracks[spec.key] = dict(
                 name=spec.name,

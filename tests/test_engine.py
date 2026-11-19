@@ -259,3 +259,39 @@ def test_pop_size_overrides_the_neat_config(workdir, monkeypatch, capsys):
     engine.start_ai()
     capsys.readouterr()
     assert seen["n"] == 6
+
+
+def test_window_stays_responsive_when_every_car_crashes_at_once(tmp_path, capsys):
+    """Regression: with every car crashing on the first frame, generations drew nothing and
+    handled no window events, so the window froze and couldn't be closed."""
+    pygame.init()
+    surf = pygame.Surface((800, 400))
+    surf.fill((255, 255, 255))
+    pygame.draw.rect(surf, (0, 0, 0), (20, 150, 760, 100))
+    pygame.image.save(surf, str(tmp_path / "t.bmp"))
+    cfg = tmp_path / "cfg.json"
+    cfg.write_text(json.dumps({"current_track": "t", "tracks": {"t": {
+        "image": str(tmp_path / "t.bmp"), "start_pos": [760, 200], "start_angle": 0, "max_frames": 600}}}))
+    engine = Engine(NEAT_CONFIG, False, 2, headless=False, track_config_path=str(cfg), data_dir=str(tmp_path / "d"))
+    counts = {"events": 0, "drawn": 0}
+    handle = engine.handle_events
+    engine.handle_events = lambda: (counts.__setitem__("events", counts["events"] + 1), handle())[1]
+    from src.render import displays
+    draw = displays.WindowDisplay.draw
+    banners = []
+
+    def counting_draw(self, frame, lead, banner=None):
+        counts["drawn"] += 1
+        banners.append(banner)
+        return draw(self, frame, lead, banner)
+
+    displays.WindowDisplay.draw = counting_draw
+    try:
+        pop, config = _population(8)
+        engine.population = pop
+        pop.run(engine.run_simulation, 2)
+    finally:
+        displays.WindowDisplay.draw = draw
+    capsys.readouterr()
+    assert counts["drawn"] == 2 and counts["events"] >= 4           # every generation drawn and responsive
+    assert all(b and "All 8 cars crashed" in b for b in banners)

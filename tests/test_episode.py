@@ -59,3 +59,29 @@ def test_companions_drive_alongside_without_changing_the_population():
     assert len(with_ref.fitness) == 6
     centres = [c[0] for _, c in seen]
     assert len(seen) > 2 and centres[0] != centres[-1]          # the companion car actually drives
+
+
+def test_on_end_runs_even_when_every_car_crashes_on_the_first_frame():
+    """Regression: the window was only drawn (and its events handled) for frames the
+    episode continued past, so when every car crashed at once nothing was drawn at all."""
+    config = neat.config.Config(neat.DefaultGenome, neat.DefaultReproduction, neat.DefaultSpeciesSet,
+                                neat.DefaultStagnation, NEAT_CONFIG)
+    config.pop_size = 5
+    genomes = list(neat.Population(config).population.items())
+    track = _track(max_frames=40)
+    calls = []
+
+    class Watch(EpisodeObserver):
+        def on_frame(self, frame):
+            calls.append(("frame", frame.frame))
+
+        def on_end(self, frame):
+            calls.append(("end", frame.frame, frame.car_ai.remaining_cars))
+
+    into_wall = StartPose([1000 - 30 - 2, 185], 0, [])          # 2 px from the right edge, heading into it
+    run_episode(genomes, config, track, into_wall, observer=Watch())
+    assert calls == [("end", 1, 0)]
+
+    calls.clear()
+    run_episode(genomes, config, track, StartPose.of(track), max_frames=3, observer=Watch())
+    assert calls[-1][0] == "end" and calls[-1][1] == 3 and [c[0] for c in calls].count("end") == 1

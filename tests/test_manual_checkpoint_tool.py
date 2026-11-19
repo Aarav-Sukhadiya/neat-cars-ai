@@ -60,8 +60,14 @@ def test_checkpoint_placement_and_undo(setup_dummy_image):
 @patch('manual_checkpoint_tool.open')
 @patch('manual_checkpoint_tool.os.makedirs')
 @patch('manual_checkpoint_tool.os.path.exists', return_value=True)
-def test_save_checkpoints(mock_exists, mock_makedirs, mock_open, mock_json_dump, setup_dummy_image):
+def test_save_checkpoints(mock_exists, mock_makedirs, mock_open, mock_json_dump, setup_dummy_image,
+                          tmp_path, monkeypatch):
     import collections
+    # The patches above replace json.dump / os.path.exists globally, so anything that
+    # writes for real must happen in a temp dir, never in the repo's config/.
+    monkeypatch.chdir(tmp_path)
+    (tmp_path / "config").mkdir()
+    (tmp_path / "config" / "track_config.json").write_text('{"tracks": {}}')
     keys = collections.defaultdict(bool)
     
     events = [

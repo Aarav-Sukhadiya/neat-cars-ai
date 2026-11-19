@@ -10,9 +10,13 @@ generates perpendicular checkpoints into data/tracks/custom.json and registers
 import json
 import math
 import os
+import sys
 
-import numpy as np
 import pygame
+
+sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+from src.spline import spline_points  # noqa: E402
+from src.track_config import register_track  # noqa: E402
 
 pygame.init()
 infoObject = pygame.display.Info()
@@ -29,34 +33,8 @@ road_width = 85
 camera_x, camera_y = MAP_W // 2 - SCREEN_W // 2, MAP_H // 2 - SCREEN_H // 2
 zoom = 1.0
 
-def catmull_rom_spline(P0, P1, P2, P3, num_points=20):
-    t = np.linspace(0, 1, num_points)
-    t2 = t * t
-    t3 = t2 * t
-    q1 = -t3 + 2.0*t2 - t
-    q2 = 3.0*t3 - 5.0*t2 + 2.0
-    q3 = -3.0*t3 + 4.0*t2 + t
-    q4 = t3 - t2
-    pts = []
-    for i in range(num_points):
-        x = 0.5 * (P0[0]*q1[i] + P1[0]*q2[i] + P2[0]*q3[i] + P3[0]*q4[i])
-        y = 0.5 * (P0[1]*q1[i] + P1[1]*q2[i] + P2[1]*q3[i] + P3[1]*q4[i])
-        pts.append((x, y))
-    return pts
-
 def get_spline_points(closed=False):
-    if len(nodes) < 2: return []
-    pts = list(nodes)
-    if closed:
-        padded = [pts[-1]] + pts + [pts[0], pts[1]]
-    else:
-        padded = [pts[0]] + pts + [pts[-1], pts[-1]]
-        
-    spline_pts = []
-    end_idx = len(padded)-3 if closed else len(padded)-2
-    for i in range(1, end_idx):
-        spline_pts.extend(catmull_rom_spline(padded[i-1], padded[i], padded[i+1], padded[i+2], 20))
-    return spline_pts
+    return spline_points(nodes, closed=closed, steps=20)
 
 def draw_thick_line(surface, p1, p2, thickness, color=(0,0,0)):
     dx = p2[0] - p1[0]
@@ -103,24 +81,15 @@ def save_track(closed):
         json.dump(checkpoints, f, indent=4)
         
     # Register / update the "custom" track entry (always pointing at the files written above).
-    config_path = "config/track_config.json"
-    cfg = {"tracks": {}}
-    if os.path.exists(config_path):
-        with open(config_path, "r") as f:
-            cfg = json.load(f)
-    entry = cfg.setdefault("tracks", {}).setdefault("custom", {"name": "Custom", "max_frames": 7200})
-    entry["image"] = "assets/tracks/custom.png"
-    entry["checkpoints"] = "data/tracks/custom.json"
+    fields = {"image": "assets/tracks/custom.png", "checkpoints": "data/tracks/custom.json"}
     if nodes:
-        entry["start_pos"] = [int(nodes[0][0]), int(nodes[0][1])]
+        fields["start_pos"] = [int(nodes[0][0]), int(nodes[0][1])]
     if len(nodes) > 1:
         dx = nodes[1][0] - nodes[0][0]
         dy = nodes[1][1] - nodes[0][1]
-        entry["start_angle"] = int(math.degrees(math.atan2(-dy, dx)))
-    with open(config_path, "w") as f:
-        json.dump(cfg, f, indent=4)
+        fields["start_angle"] = int(math.degrees(math.atan2(-dy, dx)))
+    track_id = register_track("custom", fields, defaults={"name": "Custom", "max_frames": 7200})
 
-    track_id = list(cfg["tracks"]).index("custom")
     print(f"Saved custom.png and custom.json! You can now run: python main.py --track {track_id}")
 
 running = True

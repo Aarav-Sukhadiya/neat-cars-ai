@@ -13,6 +13,9 @@ import json
 import math
 import os
 
+sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+from src.track_config import register_track  # noqa: E402
+
 SPAWN_BEHIND_CP0 = 40   # px; the car spawns this far before the start line
 
 def main():
@@ -152,12 +155,6 @@ def main():
                     # Inject into track_config.json
                     config_path = "config/track_config.json"
                     if os.path.exists(config_path):
-                        with open(config_path, "r") as f:
-                            cfg = json.load(f)
-                        
-                        if "tracks" not in cfg:
-                            cfg["tracks"] = {}
-                        
                         # Calc start angle based on first two checkpoints
                         if len(checkpoints) > 1:
                             cx0 = (checkpoints[0][0] + checkpoints[0][2]) / 2
@@ -176,17 +173,13 @@ def main():
                         start_pos = [int(round(mid_x - math.cos(heading) * SPAWN_BEHIND_CP0)),
                                      int(round(mid_y - math.sin(heading) * SPAWN_BEHIND_CP0))]
 
-                        cfg["tracks"][base_name] = {
-                            "name": base_name.replace("_", " ").title(),
+                        register_track(base_name, {
                             "image": img_path,
                             "checkpoints": save_path,
-                            "max_frames": 7200,
                             "start_pos": start_pos,
-                            "start_angle": angle
-                        }
-                        
-                        with open(config_path, "w") as f:
-                            json.dump(cfg, f, indent=4)
+                            "start_angle": angle,
+                        }, defaults={"name": base_name.replace("_", " ").title(), "max_frames": 7200},
+                            config_path=config_path)
                         print(f"Updated config/track_config.json with track: {base_name}")
                         
                     pygame.quit()

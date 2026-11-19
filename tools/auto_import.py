@@ -20,6 +20,10 @@ import sys
 import numpy as np
 import pygame
 
+sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+from src.spline import spline_points  # noqa: E402
+from src.track_config import register_track  # noqa: E402
+
 SPACING = 100.0          # px between generated checkpoints
 MAX_HALF_WIDTH = 800     # max raycast distance to each wall
 CONFIG_PATH = "config/track_config.json"
@@ -64,19 +68,6 @@ def snap_to_center(track_mask, x, y, max_radius=300):
     return best_center
 
 
-def catmull_rom(P0, P1, P2, P3, steps=10):
-    pts = []
-    for t in np.linspace(0, 1, steps):
-        t2, t3 = t * t, t * t * t
-        q1 = -t3 + 2.0 * t2 - t
-        q2 = 3.0 * t3 - 5.0 * t2 + 2.0
-        q3 = -3.0 * t3 + 4.0 * t2 + t
-        q4 = t3 - t2
-        pts.append((0.5 * (P0[0] * q1 + P1[0] * q2 + P2[0] * q3 + P3[0] * q4),
-                    0.5 * (P0[1] * q1 + P1[1] * q2 + P2[1] * q3 + P3[1] * q4)))
-    return pts
-
-
 def _ray_to_wall(track_mask, px, py, nx, ny):
     W, H = track_mask.shape
     d = 0
@@ -93,10 +84,7 @@ def generate_checkpoints(track_mask, nodes):
     if len(nodes) < 2:
         return []
 
-    padded = [nodes[0]] + nodes + [nodes[-1], nodes[-1]]
-    spline = []
-    for i in range(1, len(padded) - 2):
-        spline.extend(catmull_rom(padded[i - 1], padded[i], padded[i + 1], padded[i + 2], 10))
+    spline = spline_points(nodes, closed=False, steps=10)
 
     checkpoints = []
     acc = 0.0
@@ -131,21 +119,12 @@ def save_track(img_path, nodes, checkpoints):
     with open(cp_path, "w") as f:
         json.dump(checkpoints, f, indent=4)
 
-    cfg = {"tracks": {}}
-    if os.path.exists(CONFIG_PATH):
-        with open(CONFIG_PATH, "r") as f:
-            cfg = json.load(f)
-    cfg.setdefault("tracks", {})[name] = {
-        "name": name.replace("_", " ").title(),
+    return register_track(name, {
         "image": image_dest,
         "checkpoints": cp_path,
-        "max_frames": 7200,
         "start_pos": [int(nodes[0][0]), int(nodes[0][1])],
         "start_angle": int(math.degrees(math.atan2(-(nodes[1][1] - nodes[0][1]), nodes[1][0] - nodes[0][0]))),
-    }
-    with open(CONFIG_PATH, "w") as f:
-        json.dump(cfg, f, indent=4)
-    return list(cfg["tracks"]).index(name)
+    }, defaults={"name": name.replace("_", " ").title(), "max_frames": 7200}, config_path=CONFIG_PATH)
 
 
 def main():

@@ -45,7 +45,8 @@ main.py ──► Engine (src/render/engine.py)
 | `src/render/car.py` | `Car`: what is drawn for one car (synced from the world rules). Re-exports the size/speed constants and defines `SENSOR_ANGLES`. |
 | `src/render/camera.py`, `minimap.py`, `stats_panel.py`, `neural_network/` | GUI pieces. |
 | `src/render/track.py` | Holds the visual `surface` and the collision `mask_surface`. |
-| `tools/` | Track authoring and validation (see [TRACKS.md](TRACKS.md)). |
+| `src/track_geometry.py` | Track-authoring geometry shared by the tools and random starts: headings, checkpoints across the road (wall to wall), checkpoints every N px along a spline, spawning N px behind a checkpoint. Pure functions, no pygame. |
+| `tools/` | Track authoring and validation (see [TRACKS.md](TRACKS.md)): UI loops and file handling on top of `src/track_geometry.py`, `src/spline.py` and `src/tracks.py`. |
 
 ## Per-frame pipeline (`CarAI.compute`)
 

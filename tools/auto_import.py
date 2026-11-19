@@ -22,6 +22,7 @@ import pygame
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 from src.spline import spline_points  # noqa: E402
+from src.track_geometry import checkpoints_along, heading_deg  # noqa: E402
 from src.tracks import register_track  # noqa: E402
 
 SPACING = 100.0          # px between generated checkpoints
@@ -68,42 +69,13 @@ def snap_to_center(track_mask, x, y, max_radius=300):
     return best_center
 
 
-def _ray_to_wall(track_mask, px, py, nx, ny):
-    W, H = track_mask.shape
-    d = 0
-    while d < MAX_HALF_WIDTH:
-        cx, cy = int(px + nx * d), int(py + ny * d)
-        if cx < 0 or cx >= W or cy < 0 or cy >= H or not track_mask[cx, cy]:
-            break
-        d += 1
-    return d
-
-
 def generate_checkpoints(track_mask, nodes):
     """Walk a spline through ``nodes`` and drop a wall-to-wall checkpoint every SPACING px."""
     if len(nodes) < 2:
         return []
 
     spline = spline_points(nodes, closed=False, steps=10)
-
-    checkpoints = []
-    acc = 0.0
-    for i in range(1, len(spline) - 1):
-        p0, p1, p2 = spline[i - 1], spline[i], spline[i + 1]
-        acc += math.hypot(p1[0] - p0[0], p1[1] - p0[1])
-        if acc < SPACING:
-            continue
-        acc = 0.0
-        dx, dy = p2[0] - p0[0], p2[1] - p0[1]
-        L = math.hypot(dx, dy)
-        if L == 0:
-            continue
-        nx, ny = -dy / L, dx / L
-        w_left = _ray_to_wall(track_mask, p1[0], p1[1], nx, ny)
-        w_right = _ray_to_wall(track_mask, p1[0], p1[1], -nx, -ny)
-        checkpoints.append([int(p1[0] + nx * w_left), int(p1[1] + ny * w_left),
-                            int(p1[0] - nx * w_right), int(p1[1] - ny * w_right)])
-    return checkpoints
+    return checkpoints_along(spline, SPACING, road=track_mask.T, limit=MAX_HALF_WIDTH)
 
 
 def save_track(img_path, nodes, checkpoints):
@@ -123,7 +95,7 @@ def save_track(img_path, nodes, checkpoints):
         "image": image_dest,
         "checkpoints": cp_path,
         "start_pos": [int(nodes[0][0]), int(nodes[0][1])],
-        "start_angle": int(math.degrees(math.atan2(-(nodes[1][1] - nodes[0][1]), nodes[1][0] - nodes[0][0]))),
+        "start_angle": int(heading_deg(nodes[0], nodes[1])),
     }, defaults={"name": name.replace("_", " ").title(), "max_frames": 7200}, config_path=CONFIG_PATH)
 
 

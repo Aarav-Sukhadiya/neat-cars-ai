@@ -6,6 +6,8 @@ from unittest.mock import patch
 import pygame
 import pytest
 
+from src.track_geometry import SPAWN_BEHIND_PX
+
 os.environ["SDL_VIDEODRIVER"] = "dummy"
 
 import importlib.util
@@ -150,4 +152,4 @@ def test_saved_start_is_behind_first_checkpoint(setup_dummy_image, tmp_path, mon
         cps = json.load(f)
     mid_x = (cps[0][0] + cps[0][2]) / 2
     assert entry["start_angle"] == 0                       # heading right, towards checkpoint 1
-    assert entry["start_pos"][0] == round(mid_x) - manual_checkpoint_tool.SPAWN_BEHIND_CP0
+    assert entry["start_pos"][0] == round(mid_x) - SPAWN_BEHIND_PX

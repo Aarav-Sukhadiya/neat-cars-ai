@@ -14,9 +14,8 @@ import math
 import os
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+from src.track_geometry import SPAWN_BEHIND_PX, checkpoint_midpoint, heading_deg, spawn_behind  # noqa: E402
 from src.tracks import register_track  # noqa: E402
-
-SPAWN_BEHIND_CP0 = 40   # px; the car spawns this far before the start line
 
 def main():
     if len(sys.argv) < 2:
@@ -157,21 +156,15 @@ def main():
                     if os.path.exists(config_path):
                         # Calc start angle based on first two checkpoints
                         if len(checkpoints) > 1:
-                            cx0 = (checkpoints[0][0] + checkpoints[0][2]) / 2
-                            cy0 = (checkpoints[0][1] + checkpoints[0][3]) / 2
-                            cx1 = (checkpoints[1][0] + checkpoints[1][2]) / 2
-                            cy1 = (checkpoints[1][1] + checkpoints[1][3]) / 2
-                            angle = int(math.degrees(math.atan2(-(cy1 - cy0), cx1 - cx0)))
+                            angle = int(heading_deg(checkpoint_midpoint(checkpoints[0]),
+                                                    checkpoint_midpoint(checkpoints[1])))
                         else:
                             angle = 0
-                            
+
                         # Spawn a little BEHIND checkpoint 0: a car that starts exactly on the
                         # line never registers crossing it, and then starves.
-                        mid_x = (checkpoints[0][0] + checkpoints[0][2]) / 2
-                        mid_y = (checkpoints[0][1] + checkpoints[0][3]) / 2
-                        heading = math.radians(360 - angle)
-                        start_pos = [int(round(mid_x - math.cos(heading) * SPAWN_BEHIND_CP0)),
-                                     int(round(mid_y - math.sin(heading) * SPAWN_BEHIND_CP0))]
+                        sx, sy = spawn_behind(checkpoints[0], angle, SPAWN_BEHIND_PX)
+                        start_pos = [int(round(sx)), int(round(sy))]
 
                         register_track(base_name, {
                             "image": img_path,

@@ -39,6 +39,7 @@ import zlib
 import numpy as np
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+from src.track_geometry import checkpoint_across, heading_deg  # noqa: E402
 from src.tracks import register_track  # noqa: E402
 
 STEP = 5.0                   # px between centreline samples
@@ -181,16 +182,6 @@ def rasterize_road(c, half_widths, size):
     return road
 
 
-def _ray_to_wall(road, x, y, dx, dy, limit=1000):
-    """Distance from (x, y) along (dx, dy) to the first wall pixel (or the border)."""
-    h, w = road.shape
-    for d in range(limit):
-        ix, iy = int(x + dx * d), int(y + dy * d)
-        if not (0 <= ix < w and 0 <= iy < h) or not road[iy, ix]:
-            return d
-    return limit
-
-
 def place_checkpoints(c, road):
     """Wall-to-wall checkpoint segments every CHECKPOINT_SPACING px, in driving order."""
     n = len(c)
@@ -200,11 +191,7 @@ def place_checkpoints(c, road):
     last = n - int(round(CHECKPOINT_SPACING / 2 / STEP))  # leave the start area clear
     cps = []
     for i in range(first, last, every):
-        (x, y), (nx, ny) = c[i], normals[i]
-        a = _ray_to_wall(road, x, y, nx, ny)
-        b = _ray_to_wall(road, x, y, -nx, -ny)
-        cps.append([int(round(x + nx * a)), int(round(y + ny * a)),
-                    int(round(x - nx * b)), int(round(y - ny * b))])
+        cps.append(checkpoint_across(c[i], normals[i], road))
     return cps
 
 
@@ -284,8 +271,8 @@ def place_obstacles(rng, preset, c, half_widths, road):
 
 def start_pose(c):
     """Spawn on the centreline at arc 0, heading along the road (degrees, CCW, 0 = +x)."""
-    (x0, y0), (x1, y1) = c[0], c[3]
-    return [int(round(x0)), int(round(y0))], int(round(math.degrees(math.atan2(-(y1 - y0), x1 - x0)))) % 360
+    (x0, y0) = c[0]
+    return [int(round(x0)), int(round(y0))], int(round(heading_deg(c[0], c[3]))) % 360
 
 
 def generate_track(seed, difficulty, size=4000, max_tries=500):

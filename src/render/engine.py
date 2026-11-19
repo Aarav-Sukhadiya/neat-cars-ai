@@ -40,6 +40,7 @@ from src.ai.episode import EpisodeResult, StartPose, run_episode
 from src.ai.run_memory import (STAGNATION_GENERATIONS, RunMemory, StagnationTermination,  # noqa: F401
                                SuccessTermination)
 from src.ai.vector_physics import pose_is_clear
+from src.track_geometry import SPAWN_BEHIND_PX, checkpoint_midpoint, heading_deg, spawn_behind
 from src.render.camera import Camera
 from src.render.car import Car
 from src.render.displays import SIM_FPS, EventPump, TerminalDisplay, WindowDisplay
@@ -49,7 +50,6 @@ from src.tracks import TRACK_CONFIG_PATH, LoadedTrack, TrackCatalog
 
 NEAT_CHECKPOINT_DIR = "neat_checkpoints"   # under data_dir, GUI mode with debug reporters
 EVAL_TOP_GENOMES = 16               # genomes driven on held-out tracks
-RANDOM_START_BEHIND_PX = 40         # random start: this far behind the chosen checkpoint
 MULTI_TRACK_TIEBREAK = 0.001        # weight of the mean (vs the worst track) in multi-track fitness
 
 
@@ -335,26 +335,24 @@ class Engine:
     def _episode_start(self, spec: LoadedTrack) -> StartPose:
         """Start pose of this generation's episode on ``spec``.
 
-        With ``random_start``, the cars start RANDOM_START_BEHIND_PX behind a random
-        checkpoint, heading along the road, and the checkpoint list is rotated so that one
-        comes first. Falls back to the configured start if no clear pose is found.
+        With ``random_start``, the cars start SPAWN_BEHIND_PX behind a random checkpoint,
+        heading along the road (from the previous checkpoint towards the next), and the
+        checkpoint list is rotated so that one comes first. Falls back to the configured
+        start if no clear pose is found.
         """
         cps = spec.checkpoints
         if not self.random_start or len(cps) < 3:
             return StartPose.of(spec)
         wall = spec.wall_pixels == 255
-        mids = np.array([((c[0] + c[2]) / 2, (c[1] + c[3]) / 2) for c in cps], dtype=np.float64)
         n = len(cps)
         for _ in range(20):
             k = int(self.rng.integers(n))
-            d = mids[(k + 1) % n] - mids[k - 1]
-            norm = math.hypot(*d)
-            if norm == 0:
+            before, after = checkpoint_midpoint(cps[k - 1]), checkpoint_midpoint(cps[(k + 1) % n])
+            if before == after:
                 continue
-            d /= norm
-            cx, cy = mids[k] - d * RANDOM_START_BEHIND_PX
-            angle = math.degrees(math.atan2(-d[1], d[0]))
-            if pose_is_clear(wall, cx, cy, angle, RANDOM_START_BEHIND_PX):
+            angle = heading_deg(before, after)
+            cx, cy = spawn_behind(cps[k], angle, SPAWN_BEHIND_PX)
+            if pose_is_clear(wall, cx, cy, angle, SPAWN_BEHIND_PX):
                 return StartPose([cx - Car.CAR_SIZE_X / 2, cy - Car.CAR_SIZE_Y / 2], angle,
                                  list(cps[k:]) + list(cps[:k]))
         return StartPose.of(spec)

@@ -37,6 +37,19 @@ Two checks before your first run:
 - **PNG support:** `python -c "import pygame; print(pygame.image.get_extended())"` must print `True`. If it prints `False`, plain `pygame` (compiled without PNG support) is installed: `pip uninstall pygame pygame-ce && pip install pygame-ce`.
 - **Broken venv:** if `python` inside the venv can't find installed packages (e.g. after your Python version manager moved to a newer version), delete `venv/` and recreate it with the commands above.
 
+## The launcher
+
+```bash
+python launcher.py
+```
+
+A window for everything below, without the command line:
+
+* **Train tab.** Tick the tracks to train on (**Train**) and the tracks to test on without training (**Held-out**); with nothing ticked, the default track is used. Set the mode (**Window** to watch, **Headless** to train faster with the stats shown in the launcher), the number of cars per generation, generations or *Run forever*, a survival target, held-out frequency, normalised inputs, random starts, a seed, and an optional **reference car** (a fixed brain from `data/edited/`, shown in gold). The exact `main.py` command is shown under **Output**. **Start training** runs it; **Stop** stops it like Ctrl+C, so the best brain is saved first. Your last settings are remembered (`data/launcher_settings.json`).
+* **Tracks tab.** Every track with a thumbnail and its validator result (OK / WARN / FAIL). For the selected track: a preview with its checkpoints and start, rename it, set its episode length, *Set as default*, *Test drive* (`play.py --crash`), *Diagnose* (`tools/diagnose_tracks.py`), *Rebuild checkpoints*, *Edit checkpoints* (the manual checkpoint tool) and *Remove track* (click twice; optionally delete its files). **Add tracks**: draw one in the editor, import an image (auto-import along the road, or place checkpoints by hand), or generate random loops (the first seed defaults to one not used yet).
+
+Tools run as their own window; the track list reloads when they finish. One job runs at a time.
+
 ## Training the AI
 
 Run `python main.py` with any of these flags. `python main.py --help` lists the tracks on your machine.

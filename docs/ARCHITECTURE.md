@@ -31,6 +31,7 @@ main.py ──► Engine (src/render/engine.py)
 | Module | Responsibility |
 |---|---|
 | `main.py` | CLI parsing and building the `Engine`. |
+| `launcher.py`, `src/launcher/` | The launcher GUI: `settings.py` (options -> the `main.py` command), `runner.py` (runs training / tools as a subprocess, captures output, Stop = Ctrl+C), `track_admin.py` (track info, thumbnails, validation, edit / remove), `app.py` (the window). Widgets in `src/ui/widgets.py`. |
 | `play.py` | Manual driving mode: `HumanDriver`, analog keyboard handling plugged into the same world rules, hitbox and raycaster as training. |
 | `src/tracks.py` | The track catalog (`config/track_config.json`: id ↔ key, entry defaults, `register_track`) and `LoadedTrack` (images, mask, checkpoints, start pose, `wall_pixels`). Owns the wall rule. Used by training, `play.py` and the tools. |
 | `src/render/engine.py` | The NEAT run loop: picks the tracks, runs each generation's episodes (multi-track fitness, random starts, held-out evaluation) and owns the window. |
@@ -43,7 +44,8 @@ main.py ──► Engine (src/render/engine.py)
 | `src/gpu/gpu_raycast.py` | Sensor raycasting: a CUDA kernel via CuPy, or a chunked NumPy fallback (`GPURaycast(use_gpu=...)`, default CUDA if CuPy is installed). |
 | `src/gpu/gpu_inference.py` | Batched, exact evaluation of every genome's feed-forward network with PyTorch. |
 | `src/render/car.py` | `Car`: what is drawn for one car (synced from the world rules). Re-exports the size/speed constants and defines `SENSOR_ANGLES`. |
-| `src/render/camera.py`, `minimap.py`, `stats_panel.py`, `neural_network/` | GUI pieces. |
+| `src/render/displays.py`, `hud.py`, `brain_view.py`, `theme.py` | Training window: episode observers (window / terminal), top bar and sidebar, the live network view, and the shared look (colours, fonts, drawing helpers). |
+| `src/render/camera.py`, `minimap.py` | Camera and minimap. |
 | `src/render/track.py` | Holds the visual `surface` and the collision `mask_surface`. |
 | `src/track_geometry.py` | Track-authoring geometry shared by the tools and random starts: headings, checkpoints across the road (wall to wall), checkpoints every N px along a spline, spawning N px behind a checkpoint. Pure functions, no pygame. |
 | `tools/` | Track authoring and validation (see [TRACKS.md](TRACKS.md)): UI loops and file handling on top of `src/track_geometry.py`, `src/spline.py` and `src/tracks.py`. |

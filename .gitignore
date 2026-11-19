@@ -18,3 +18,6 @@ data/neat_checkpoints/
 
 # tools/diagnose_tracks.py output
 data/diagnostics/
+
+# launcher.py: last-used training settings
+data/launcher_settings.json

@@ -20,6 +20,14 @@ pip install -r requirements.txt          # add -r requirements-dev.txt for the t
 * **pygame must have PNG support.** Check with `python -c "import pygame; print(pygame.image.get_extended())"`. `requirements.txt` installs `pygame-ce` (imported as `pygame`), whose prebuilt wheels include PNG support. If it prints `False`, you probably have plain `pygame` compiled from source: `pip uninstall pygame pygame-ce && pip install pygame-ce`.
 * If your Python install changes (for example a version manager moves "latest"), recreate the venv: it pins the interpreter it was created with.
 
+## Launcher (GUI)
+
+```bash
+python launcher.py
+```
+
+Pick training and held-out tracks, set the number of cars, generations, headless or window mode and the other options, then start and stop training, all from one window. The **Tracks** tab shows every track with its thumbnail and validator status, and lets you rename, test-drive, diagnose, rebuild or edit checkpoints, remove, draw, import and generate tracks. See [docs/USER_GUIDE.md](docs/USER_GUIDE.md#the-launcher).
+
 ## Running the Simulation
 
 ```bash
@@ -41,6 +49,8 @@ python main.py
 | `--normalize-inputs` | Networks see sensor distance ÷ 1920 instead of raw pixels, and ties between outputs are broken at random. Uses its own Hall of Fame (old brains are not compatible). |
 | `--random-start` | Each generation, cars start just behind a random checkpoint of each track (the same one for the whole population). |
 | `--seed <n>` | Seed for `--random-start` and tie-breaking. |
+| `--pop <n>` | Cars per generation (default: `pop_size` in `config/neat_config.ini`). |
+| `--generations <n>` | Generation limit (default 1000). |
 | `--reference-brain <pkl>` | Drive this brain (e.g. `data/edited/fixed_brain.pkl`) every generation, unchanged, on each training track next to the generation's best car, as a fixed yardstick. It is never part of the population and doesn't affect training. |
 
 Default tracks:

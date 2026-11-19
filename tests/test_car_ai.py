@@ -60,7 +60,10 @@ class TestCarAI(unittest.TestCase):
         for i in alive:
             self.assertEqual(self.genomes[i][1].fitness, float(vp.max_fitness[i]))
         self.assertEqual(car_ai.best_fitness, float(vp.max_fitness[car_ai.best_index]))
-        self.assertIs(car_ai.best_nn, car_ai.nns[car_ai.best_index])
+        best = car_ai.best_index
+        self.assertIs(car_ai.best_inputs.base, car_ai._inputs_buf)          # live view of its input row
+        self.assertTrue(np.array_equal(car_ai.best_inputs, car_ai._inputs_buf[best]))
+        self.assertIn(car_ai.best_choice, range(4))
         sensors = car_ai.get_sensors(int(alive[0]))
         self.assertEqual(len(sensors), 7)
         self.assertEqual(len(sensors[0][0]), 2)

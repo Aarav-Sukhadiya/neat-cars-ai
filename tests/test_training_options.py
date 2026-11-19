@@ -12,19 +12,11 @@ import pygame
 import pytest
 
 from src.ai.car_ai import CarAI
-from src.render.car import Car
 from src.render.engine import Engine
 from src.render.track import Track
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 NEAT_CONFIG = os.path.join(ROOT, "config", "neat_config.ini")
-
-
-@pytest.fixture(autouse=True)
-def restore_class_state():
-    saved = (Car.DEFAULT_ANGLE, CarAI.MAX_FRAMES, CarAI.NN_POSITION)
-    yield
-    Car.DEFAULT_ANGLE, CarAI.MAX_FRAMES, CarAI.NN_POSITION = saved
 
 
 def _corridor(path, w, h, wall=40):
@@ -91,12 +83,11 @@ def test_multi_track_fitness_is_worst_track_lap_scaled_fitness(workdir, monkeypa
     calls = _capture_episodes(engine, monkeypatch)
     pop, config = _population()
     engine.population = pop
-    gen_before = CarAI.TOTAL_GENERATIONS
     genomes = list(pop.population.items())
     engine.run_simulation(genomes, config)
     capsys.readouterr()
 
-    assert CarAI.TOTAL_GENERATIONS == gen_before + 1            # one generation, two episodes
+    assert engine.generation == engine.prev_gen_stats["gen"] == 1   # one generation, two episodes
     assert [spec.key for spec, _, _ in calls] == ["a", "b"]
     (sa, _, ra), (sb, _, rb) = calls
     assert sa.lap_scale == 2000.0 and sb.lap_scale == 3000.0

@@ -17,7 +17,6 @@ import numpy as np
 from src.ai.vector_physics import VectorizedPhysics
 from src.gpu.gpu_raycast import GPURaycast
 from src.render.car import Car
-from src.render.neural_network.nn import NN
 from src.render.track import Track
 
 # GPU inference needs PyTorch; degrade gracefully to neat-python if it's missing.
@@ -29,54 +28,47 @@ except ImportError:
 
 
 class CarAI:
+    """The cars of one episode, stepped one frame at a time by :meth:`compute`.
 
-    TOTAL_GENERATIONS = 0
-    MAX_FRAMES = 1200  # default episode length (overridden per track by track_config.json)
-
-    # Where the best car's network is drawn (top of the stats sidebar). The Engine
-    # overrides this to match the actual window size.
-    NN_POSITION = (1550, 270)
+    The episode loop itself (length, observers, results) is :func:`src.ai.episode.run_episode`.
+    """
 
     _status_printed = False
 
     def __init__(self, genomes, config: neat.Config, start_position: list, track: Track,
-                 checkpoints: list = None,
-                 input_scale: float = None, tie_rng: np.random.Generator = None,
-                 count_generation: bool = True):
+                 checkpoints: list = None, start_angle: float = None,
+                 input_scale: float = None, tie_rng: np.random.Generator = None):
         """
         Args:
             genomes: ``[(key, genome), ...]``; one car per genome.
             start_position: top-left corner of every car's collision box.
             checkpoints: checkpoint segments ``[x1, y1, x2, y2]`` in order (None = none).
+            start_angle: every car's starting heading (None = ``Car.DEFAULT_ANGLE``).
             input_scale: multiply sensor distances by this before the networks see them
                 (e.g. ``1 / Car.SENSORS_DRAW_DISTANCE``); None = raw pixel distances.
             tie_rng: if given, an action is picked at random among outputs tied for the
                 maximum (instead of always the lowest index, i.e. "turn left").
-            count_generation: advance ``TOTAL_GENERATIONS`` (False for extra episodes
-                of the same generation, e.g. other training tracks or evaluation).
         """
-        if count_generation:
-            CarAI.TOTAL_GENERATIONS += 1
         self.input_scale = input_scale
         self.tie_rng = tie_rng
 
         self.genomes = genomes
         self.config = config
 
+        # Fittest surviving car so far: its live sensor inputs (a view of its input row)
+        # and the action it chose on the frame it took the lead (what the network view shows).
         self.best_fitness = -float('inf')
-        self.best_nn = None
         self.best_index = -1
+        self.best_inputs = None
+        self.best_choice = None
 
         self.checkpoints = list(checkpoints) if checkpoints is not None else []
 
         self.cars = []
         for _, genome in genomes:
             genome.fitness = 0
-            self.cars.append(Car(start_position, track, checkpoints=self.checkpoints))
+            self.cars.append(Car(start_position, track, checkpoints=self.checkpoints, angle=start_angle))
 
-        # NN visualisation objects are expensive (~115ms for 2000); build lazily, only for
-        # the car that is actually shown.
-        self.nns = [None] * len(self.cars)
         self.remaining_cars = len(self.cars)
 
         # ---- Inference backend --------------------------------------------------
@@ -103,13 +95,6 @@ class CarAI:
         self._hit_y = np.zeros((n_cars, n_rays), dtype=np.float32)
 
         self.vector_physics = VectorizedPhysics(self.cars, track.width, track.height, self.checkpoints)
-
-    def _get_nn(self, i: int) -> NN:
-        """Return the NN visualisation for car i, creating it lazily on first access."""
-        if self.nns[i] is None:
-            _, genome = self.genomes[i]
-            self.nns[i] = NN(self.config, genome, CarAI.NN_POSITION)
-        return self.nns[i]
 
     def get_sensors(self, i: int) -> list:
         """Sensor rays of car i from the latest frame: ``[[(hit_x, hit_y), distance], ...]``."""
@@ -188,8 +173,5 @@ class CarAI:
             i = int(surv_idx[k])
             self.best_fitness = top
             self.best_index = i
-            self.best_nn = self._get_nn(i)
-            choice = choices[np.flatnonzero(survived)[k]]
-            for node in self.best_nn.nodes:
-                node.inputs = self._inputs_buf[i]
-                node.output = choice
+            self.best_inputs = self._inputs_buf[i]
+            self.best_choice = int(choices[np.flatnonzero(survived)[k]])

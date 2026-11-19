@@ -87,11 +87,7 @@ def test_a_simple_driver_completes_a_lap(track):
     _, t = track
     pixels = np.where(t["road"], 0, 255).astype(np.uint8)
     h, w = pixels.shape
-    Car.DEFAULT_ANGLE, saved = t["start_angle"], Car.DEFAULT_ANGLE
-    try:
-        car = Car([t["start_pos"][0] - 15, t["start_pos"][1] - 15], Track(1, 1))
-    finally:
-        Car.DEFAULT_ANGLE = saved
+    car = Car([t["start_pos"][0] - 15, t["start_pos"][1] - 15], Track(1, 1), angle=t["start_angle"])
     vp = VectorizedPhysics([car], w, h, t["checkpoints"])
     cl = t["guide"]
     n_cps = len(t["checkpoints"])

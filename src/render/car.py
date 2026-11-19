@@ -43,7 +43,7 @@ class Car:
 
     STARVATION_FRAMES = 300        # die if no checkpoint is crossed for this many frames
 
-    def __init__(self, start_position: list, track: Track, checkpoints: list = None):
+    def __init__(self, start_position: list, track: Track, checkpoints: list = None, angle: float = None):
         self.checkpoints = checkpoints or []
         self.current_checkpoint_index = 0
         self.frames_since_last_checkpoint = 0
@@ -51,7 +51,7 @@ class Car:
         self.max_fitness_achieved = -float('inf')
         self.position = list(start_position)
 
-        self.angle = Car.DEFAULT_ANGLE
+        self.angle = Car.DEFAULT_ANGLE if angle is None else angle
         self.speed = Car.DEFAULT_SPEED
 
         self.center = [

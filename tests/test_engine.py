@@ -22,13 +22,6 @@ ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 NEAT_CONFIG = os.path.join(ROOT, "config", "neat_config.ini")
 
 
-@pytest.fixture(autouse=True)
-def restore_class_state():
-    saved = (Car.DEFAULT_ANGLE, CarAI.MAX_FRAMES, CarAI.NN_POSITION)
-    yield
-    Car.DEFAULT_ANGLE, CarAI.MAX_FRAMES, CarAI.NN_POSITION = saved
-
-
 @pytest.fixture
 def workdir(tmp_path, monkeypatch):
     """A 2000x1000 track: white border wall, black open interior, one far checkpoint."""
@@ -71,7 +64,7 @@ def _run_generation(engine, pop, config):
 def test_track_id_none_uses_current_track(workdir):
     engine = Engine(NEAT_CONFIG, False, 1, headless=True)
     assert engine.track_image_path == "track.bmp"
-    assert CarAI.MAX_FRAMES == 30
+    assert engine.train_specs[0].max_frames == 30
     assert engine.decided_car_pos == [200 - Car.CAR_SIZE_X / 2, 500 - Car.CAR_SIZE_Y / 2]
 
 
@@ -101,7 +94,7 @@ def test_generation_runs_exactly_max_frames(workdir, monkeypatch, capsys):
     pop, config = _population()
     _run_generation(engine, pop, config)
     capsys.readouterr()
-    assert calls["n"] == CarAI.MAX_FRAMES
+    assert calls["n"] == engine.train_specs[0].max_frames == 30
 
 
 def test_end_of_generation_stats_and_hall_of_fame(workdir, capsys):
@@ -174,7 +167,7 @@ def test_visual_generation_renders(workdir, capsys):
     _run_generation(engine, pop, config)
     capsys.readouterr()
     assert engine.screen is not None
-    assert CarAI.NN_POSITION[0] == engine.WIDTH - engine.SIDEBAR_WIDTH + 30
+    assert engine.generation == 1
 
 
 # ---------------------------------------------------------------------------

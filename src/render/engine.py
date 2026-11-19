@@ -31,8 +31,6 @@ import math
 import os
 import pickle
 import sys
-import time
-from dataclasses import dataclass
 from itertools import count
 from typing import List, Optional
 
@@ -40,10 +38,10 @@ import neat
 import numpy as np
 import pygame
 
-from src.ai.car_ai import CarAI
+from src.ai.episode import EpisodeResult, StartPose, run_episode
 from src.render.camera import Camera
 from src.render.car import Car
-from src.render.colors import Color
+from src.render.displays import SIM_FPS, EventPump, TerminalDisplay, WindowDisplay
 from src.render.minimap import Minimap
 from src.render.stats_panel import StatsPanel
 from src.tracks import TRACK_CONFIG_PATH, LoadedTrack, TrackCatalog
@@ -61,9 +59,6 @@ EVAL_TOP_GENOMES = 16               # genomes driven on held-out tracks
 RANDOM_START_BEHIND_PX = 40         # random start: this far behind the chosen checkpoint
 MULTI_TRACK_TIEBREAK = 0.001        # weight of the mean (vs the worst track) in multi-track fitness
 STAGNATION_GENERATIONS = 50
-SIM_FPS = 60.0                      # simulated frames per (virtual) second
-HEADLESS_PRINT_INTERVAL = 0.066     # seconds between terminal redraws (~15 FPS)
-_ANSI_CLEAR = "\033[H\033[2J\033[3J"
 
 
 class StagnationTermination(Exception):
@@ -95,17 +90,6 @@ def _atomic_pickle(obj, path: str) -> None:
         except OSError:
             pass
         raise
-
-
-@dataclass
-class EpisodeResult:
-    """Per-car outcome of one episode (arrays indexed like the genomes list)."""
-    fitness: np.ndarray        # raw max_fitness
-    alive: np.ndarray          # survived the timer
-    driven_distance: np.ndarray
-    frames_alive: np.ndarray
-    cp_index: np.ndarray       # checkpoints crossed
-    peak_median: float
 
 
 def _genome_signature(genome) -> str:
@@ -188,6 +172,7 @@ class Engine:
         self.rng = np.random.default_rng(seed)
         self.last_eval = None             # latest held-out results: {track key: {...}}
         self.current_episode = None       # (index, count, LoadedTrack) of the running episode
+        self.generation = 0               # generation being simulated (1-based)
 
         if track_id is not None and train_track_ids:
             raise ValueError("Use either a single track id or a list of training track ids, not both.")
@@ -214,8 +199,6 @@ class Engine:
         self.track_mask_path = primary.mask_path
         self.checkpoints_path = primary.checkpoints_path
         self.decided_car_pos = primary.start_pos
-        Car.DEFAULT_ANGLE = primary.start_angle
-        CarAI.MAX_FRAMES = primary.max_frames
 
         # Fitness scales and network inputs differ between these setups, so each gets
         # its own Hall of Fame. The classic setup keeps data/hall_of_fame/<track>.pkl.
@@ -233,11 +216,7 @@ class Engine:
         self._views = {spec.key: self._make_views(spec) for spec in self.train_specs + self.eval_specs}
         self._use_spec(primary)
 
-        self.checkpoint_font = pygame.font.SysFont(None, 24)
-        self._checkpoint_labels = {}
-
         self.stats_panel = None if self.HEADLESS else StatsPanel(self.SIDEBAR_WIDTH, self.HEIGHT)
-        CarAI.NN_POSITION = (self.WIDTH - self.SIDEBAR_WIDTH + 30, 270)
 
         self.hall_of_fame = self._load_hall_of_fame()
 
@@ -276,10 +255,9 @@ class Engine:
         return camera, minimap
 
     def _use_spec(self, spec: LoadedTrack) -> None:
-        """Make ``spec`` the track that is drawn and driven (``self.track`` / camera / minimap)."""
+        """Make ``spec`` the track that is drawn (``self.track`` / camera / minimap)."""
         self.track = spec.track
         self.camera, self.minimap = self._views[spec.key]
-        CarAI.MAX_FRAMES = spec.max_frames
 
     # ------------------------------------------------------------------
     # Main loop
@@ -366,16 +344,14 @@ class Engine:
         """NEAT fitness function: simulate one generation and record its statistics."""
         if self.hall_of_fame and self.population.generation == 0:
             genomes = self._inject_hall_of_fame(config)
+        gen = self.generation = self.population.generation + 1
 
         results = []
         n_tracks = len(self.train_specs)
         for i, spec in enumerate(self.train_specs):
             self.current_episode = (i, n_tracks, spec)
-            start_pos, start_angle, checkpoints = self._episode_start(spec)
-            results.append(self._run_episode(genomes, config, spec, start_pos, start_angle, checkpoints,
-                                             count_generation=(i == 0)))
+            results.append(self._run_episode(genomes, config, spec, self._episode_start(spec)))
         self.current_episode = None
-        gen = CarAI.TOTAL_GENERATIONS
 
         if n_tracks == 1:
             # Classic run: genome.fitness is the raw fitness CarAI already wrote.
@@ -413,73 +389,19 @@ class Engine:
                               for f, spec in zip(raw_per_track, self.train_specs)])
         return per_track.min(axis=0) + MULTI_TRACK_TIEBREAK * per_track.mean(axis=0)
 
-    # pragma: no cover
-    def _run_episode(self, genomes: List, config: neat.Config, spec: LoadedTrack, start_pos, start_angle,
-                     checkpoints, count_generation: bool = True, render: bool = True) -> EpisodeResult:
-        """Drive every genome on one track until all cars are dead or time runs out.
-
-        ``render=False`` skips drawing / terminal output (used for held-out evaluation).
-        """
-        self._use_spec(spec)
-        Car.DEFAULT_ANGLE = start_angle
-        if render and not self.HEADLESS and len(self.train_specs) > 1:
-            pygame.display.set_caption(f"{self.title} - {spec.name}")
-        car_ai = CarAI(genomes, config, start_pos, spec.track, checkpoints=checkpoints,
-                       input_scale=(1.0 / Car.SENSORS_DRAW_DISTANCE) if self.normalize_inputs else None,
-                       tie_rng=self.rng if self.normalize_inputs else None,
-                       count_generation=count_generation)
-        vp = car_ai.vector_physics
-        total_cars = len(car_ai.cars)
-        frame_count = 0
-        gen_best_median = 0.0
-        last_print_time = 0.0
-
-        while True:
-            if render and not self.HEADLESS and car_ai.cars:
-                # Camera follows the fittest alive car (first on ties).
-                alive_idx = np.flatnonzero(vp.alive)
-                lead = int(alive_idx[np.argmax(vp.max_fitness[alive_idx])]) if len(alive_idx) else 0
-                self.camera.update(car_ai.cars[lead].center)
-
-            self.handle_events()
-
-            car_ai.compute(spec.wall_pixels)
-            frame_count += 1
-
-            frames_left = max(0, CarAI.MAX_FRAMES - frame_count)
-
-            if car_ai.remaining_cars == 0 or frames_left <= 0:
-                break
-
-            # ---- Per-frame metrics (vectorised) ----
-            alive_idx = np.flatnonzero(vp.alive)
-            # Each genome's fitness equals its car's max_fitness (frozen once it dies).
-            median_fitness = float(np.median(vp.max_fitness.astype(np.float64))) if total_cars else 0.0
-            gen_best_median = max(gen_best_median, median_fitness)
-            if not render:
-                continue
-
-            max_speed = max(0.0, float(vp.speed[alive_idx].max())) if len(alive_idx) else 0.0
-            best_car_idx = int(alive_idx[np.argmax(vp.max_fitness[alive_idx])]) if len(alive_idx) else None
-            best_net_nodes = len(car_ai.best_nn.nodes) if car_ai.best_nn else 0
-            best_net_conns = len(car_ai.best_nn.connections) if car_ai.best_nn else 0
-
-            if self.HEADLESS:
-                current_time = time.time()
-                if current_time - last_print_time > HEADLESS_PRINT_INTERVAL:
-                    last_print_time = current_time
-                    self._print_headless(car_ai, total_cars, frames_left, median_fitness,
-                                         max_speed * SIM_FPS, best_net_nodes, best_net_conns)
-            else:
-                self._render_frame(car_ai, best_car_idx, total_cars, frames_left, median_fitness,
-                                   max_speed, best_net_nodes, best_net_conns)
-
-        n = len(car_ai.cars)
-        return EpisodeResult(
-            fitness=vp.max_fitness.copy(), alive=vp.alive.copy(),
-            driven_distance=vp.driven_distance.copy(), frames_alive=vp.frames_alive.copy(),
-            cp_index=vp.cp_index.copy() if vp.has_checkpoints else np.zeros(n, dtype=np.int32),
-            peak_median=gen_best_median)
+    def _run_episode(self, genomes: List, config: neat.Config, spec: LoadedTrack, start: StartPose,
+                     render: bool = True) -> EpisodeResult:
+        """One episode on ``spec``, shown in the window / terminal unless ``render`` is False
+        (held-out evaluation: nothing is drawn, the window only stays responsive)."""
+        if not render:
+            observer = None if self.HEADLESS else EventPump(self)
+        else:
+            self._use_spec(spec)
+            observer = TerminalDisplay(self) if self.HEADLESS else WindowDisplay(self)
+        normalize = self.normalize_inputs
+        return run_episode(genomes, config, spec, start, observer=observer,
+                           input_scale=(1.0 / Car.SENSORS_DRAW_DISTANCE) if normalize else None,
+                           tie_rng=self.rng if normalize else None)
 
     # ------------------------------------------------------------------
     # Random starts and held-out evaluation
@@ -496,8 +418,8 @@ class Engine:
         pts += [(cx + c * d, cy + s * d) for d in np.arange(0, ahead, 5.0)]
         return all(0 <= x < w and 0 <= y < h and not wall[int(y), int(x)] for x, y in pts)
 
-    def _episode_start(self, spec: LoadedTrack):
-        """``(top-left start, angle, checkpoints)`` for this generation's episode on ``spec``.
+    def _episode_start(self, spec: LoadedTrack) -> StartPose:
+        """Start pose of this generation's episode on ``spec``.
 
         With ``random_start``, the cars start RANDOM_START_BEHIND_PX behind a random
         checkpoint, heading along the road, and the checkpoint list is rotated so that one
@@ -505,7 +427,7 @@ class Engine:
         """
         cps = spec.checkpoints
         if not self.random_start or len(cps) < 3:
-            return spec.start_pos, spec.start_angle, cps
+            return StartPose.of(spec)
         wall = spec.wall_pixels == 255
         mids = np.array([((c[0] + c[2]) / 2, (c[1] + c[3]) / 2) for c in cps], dtype=np.float64)
         n = len(cps)
@@ -519,9 +441,9 @@ class Engine:
             cx, cy = mids[k] - d * RANDOM_START_BEHIND_PX
             angle = math.degrees(math.atan2(-d[1], d[0]))
             if self._pose_is_clear(wall, cx, cy, angle, RANDOM_START_BEHIND_PX):
-                return ([cx - Car.CAR_SIZE_X / 2, cy - Car.CAR_SIZE_Y / 2], angle,
-                        list(cps[k:]) + list(cps[:k]))
-        return spec.start_pos, spec.start_angle, cps
+                return StartPose([cx - Car.CAR_SIZE_X / 2, cy - Car.CAR_SIZE_Y / 2], angle,
+                                 list(cps[k:]) + list(cps[:k]))
+        return StartPose.of(spec)
 
     def _evaluate(self, genomes: List, config: neat.Config, gen: int) -> None:
         """Drive the generation's top genomes on every held-out track (copies: fitness of
@@ -531,14 +453,11 @@ class Engine:
         copies = [(k, copy.deepcopy(g)) for k, g in ranked]
         results = {}
         for spec in self.eval_specs:
-            r = self._run_episode(copies, config, spec, spec.start_pos, spec.start_angle, spec.checkpoints,
-                                  count_generation=False, render=False)
+            r = self._run_episode(copies, config, spec, StartPose.of(spec), render=False)
             laps = r.cp_index / max(1, len(spec.checkpoints))
             results[spec.key] = dict(name=spec.name, best_laps=float(laps.max()),
                                      median_laps=float(np.median(laps)),
                                      survival=float(r.alive.mean() * 100.0))
-        self._use_spec(self.train_specs[0])
-        Car.DEFAULT_ANGLE = self.train_specs[0].start_angle
         self.last_eval = {"gen": gen, "tracks": results}
 
         os.makedirs(VALIDATION_DIR, exist_ok=True)
@@ -556,122 +475,6 @@ class Engine:
             print(f"[held-out, gen {gen}] " + "; ".join(
                 f"{res['name']}: best {res['best_laps']:.2f} laps, {res['survival']:.0f}% survived"
                 for res in results.values()))
-
-    # ------------------------------------------------------------------
-    # Rendering
-    # ------------------------------------------------------------------
-
-    def _print_headless(self, car_ai, total_cars, frames_left, median_fitness, max_speed_sec,
-                        best_net_nodes, best_net_conns) -> None:
-        bar = "=================================================="
-        lines = [
-            bar,
-            f" NEAT CARS (HEADLESS MODE) - GENERATION {car_ai.TOTAL_GENERATIONS}",
-            bar,
-            *([f" Track         : {self.current_episode[2].name} "
-               f"({self.current_episode[0] + 1}/{self.current_episode[1]})"]
-              if self.current_episode and self.current_episode[1] > 1 else []),
-            f" Alive Cars    : {car_ai.remaining_cars} / {total_cars}",
-            f" Time Left     : {frames_left / SIM_FPS:.1f}s / {CarAI.MAX_FRAMES / SIM_FPS:.1f}s (Virtual)",
-            f" Best Fitness  : {car_ai.best_fitness:,.1f}",
-            f" Median Fitness: {median_fitness:,.1f}",
-            f" Survival Rate : {(car_ai.remaining_cars / total_cars * 100.0):.1f}%",
-            f" Live Top Speed: {max_speed_sec:,.1f} px/s",
-            f" Brain Size    : {best_net_nodes} Nodes / {best_net_conns} Conns",
-            bar,
-        ]
-        if self.prev_gen_stats:
-            p = self.prev_gen_stats
-            lines += [
-                f" PREVIOUS GENERATION (Gen {p['gen']})",
-                bar,
-                f" Best Fitness  : {p['best_fitness']:,.1f}",
-                f" Peak Median   : {p['median_fitness']:,.1f}",
-                f" Survival Rate : {p['survival_rate']:.1f}%",
-                f" Avg Speed     : {p['avg_speed']:,.1f} px/s",
-                bar,
-            ]
-        if self.last_eval:
-            lines += [f" HELD-OUT TRACKS (Gen {self.last_eval['gen']}, top {EVAL_TOP_GENOMES} genomes)", bar]
-            lines += [f" {res['name'][:20]:20s}: best {res['best_laps']:5.2f} laps, "
-                      f"median {res['median_laps']:5.2f}, {res['survival']:5.1f}% survived"
-                      for res in self.last_eval["tracks"].values()]
-            lines += [bar]
-        lines += [
-            " ALL-TIME RECORDS (Across Generations)",
-            bar,
-            f" Highest Fitness      : {self.all_time_best_fitness[0]:,.1f} (Gen {self.all_time_best_fitness[1]})",
-            f" Highest Median Score : {self.all_time_best_median[0]:,.1f} (Gen {self.all_time_best_median[1]})",
-            f" Highest Survival Rate: {self.all_time_survival_rate[0]:.1f} % (Gen {self.all_time_survival_rate[1]})",
-            f" Highest Avg Speed    : {self.all_time_avg_speed[0]:,.1f} px/s (Gen {self.all_time_avg_speed[1]})",
-            bar,
-        ]
-        clear = _ANSI_CLEAR if os.name != "nt" else ""
-        if os.name == "nt":
-            os.system("cls")
-        sys.stdout.write(clear + "\n".join(lines) + "\n")
-        sys.stdout.flush()
-
-    def _checkpoint_label(self, i: int) -> pygame.Surface:
-        label = self._checkpoint_labels.get(i)
-        if label is None:
-            label = self.checkpoint_font.render(str(i), True, (255, 255, 255))
-            self._checkpoint_labels[i] = label
-        return label
-
-    def _render_frame(self, car_ai, best_car_idx, total_cars, frames_left, median_fitness,
-                      max_speed, best_net_nodes, best_net_conns) -> None:  # pragma: no cover
-        screen = self.screen
-        cam = self.camera
-        screen.fill((15, 15, 20))
-        screen.blit(self.track.get_surface(), (-cam.offset_x, -cam.offset_y))
-
-        # Checkpoints: start line green, others orange, numbered.
-        for i, cp in enumerate(car_ai.checkpoints):
-            p1 = cam.apply((cp[0], cp[1]))
-            p2 = cam.apply((cp[2], cp[3]))
-            color = (255, 165, 0) if i > 0 else (0, 255, 0)
-            pygame.draw.line(screen, color, p1, p2, 2)
-            screen.blit(self._checkpoint_label(i), ((p1[0] + p2[0]) / 2, (p1[1] + p2[1]) / 2))
-
-        # Cars (skip those entirely outside the viewport).
-        margin = Car.CAR_SIZE_X
-        left, top = cam.offset_x - margin, cam.offset_y - margin
-        right, bottom = cam.offset_x + cam.width + margin, cam.offset_y + cam.height + margin
-        for car in car_ai.cars:
-            if car.alive and left <= car.center[0] <= right and top <= car.center[1] <= bottom:
-                car.draw(screen, cam)
-
-        if best_car_idx is not None:
-            best_car = car_ai.cars[best_car_idx]
-            shifted_center = cam.apply(best_car.center)
-            for hit, _ in car_ai.get_sensors(best_car_idx):
-                shifted_sensor = cam.apply(hit)
-                pygame.draw.line(screen, Color.GREEN, shifted_center, shifted_sensor, 2)
-                pygame.draw.circle(screen, Color.RED, shifted_sensor, 4)
-
-        cam_rect = pygame.Rect(cam.offset_x, cam.offset_y, cam.width, cam.height)
-        self.minimap.draw(screen, car_ai.cars, cam_rect, (20, 20))
-
-        self.stats_panel.draw(
-            screen,
-            x_offset=self.WIDTH - self.SIDEBAR_WIDTH, y_offset=0,
-            generation=car_ai.TOTAL_GENERATIONS,
-            total_cars=total_cars,
-            alive=car_ai.remaining_cars,
-            time_left=frames_left / SIM_FPS,
-            time_limit=CarAI.MAX_FRAMES / SIM_FPS,
-            best_fitness=car_ai.best_fitness,
-            median_fitness=median_fitness,
-            max_speed=max_speed,
-            best_net_nodes=best_net_nodes,
-            best_net_conns=best_net_conns
-        )
-
-        if car_ai.best_nn:
-            car_ai.best_nn.draw(screen)
-
-        pygame.display.update()
 
     # ------------------------------------------------------------------
     # End of generation: records, Hall of Fame, termination

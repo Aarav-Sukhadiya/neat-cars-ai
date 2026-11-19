@@ -44,6 +44,72 @@
                 476
             ],
             "start_angle": 70
+        },
+        "gen_easy_1": {
+            "name": "Generated Easy 1",
+            "max_frames": 3600,
+            "image": "assets/tracks/gen_easy_1.png",
+            "checkpoints": "data/tracks/gen_easy_1.json",
+            "start_pos": [
+                816,
+                1621
+            ],
+            "start_angle": 248
+        },
+        "gen_easy_2": {
+            "name": "Generated Easy 2",
+            "max_frames": 3600,
+            "image": "assets/tracks/gen_easy_2.png",
+            "checkpoints": "data/tracks/gen_easy_2.json",
+            "start_pos": [
+                925,
+                2874
+            ],
+            "start_angle": 295
+        },
+        "gen_medium_3": {
+            "name": "Generated Medium 3",
+            "max_frames": 3600,
+            "image": "assets/tracks/gen_medium_3.png",
+            "checkpoints": "data/tracks/gen_medium_3.json",
+            "start_pos": [
+                1079,
+                2168
+            ],
+            "start_angle": 67
+        },
+        "gen_medium_4": {
+            "name": "Generated Medium 4",
+            "max_frames": 3600,
+            "image": "assets/tracks/gen_medium_4.png",
+            "checkpoints": "data/tracks/gen_medium_4.json",
+            "start_pos": [
+                2695,
+                1541
+            ],
+            "start_angle": 280
+        },
+        "gen_hard_5": {
+            "name": "Generated Hard 5",
+            "max_frames": 3600,
+            "image": "assets/tracks/gen_hard_5.png",
+            "checkpoints": "data/tracks/gen_hard_5.json",
+            "start_pos": [
+                1178,
+                2661
+            ],
+            "start_angle": 275
+        },
+        "gen_hard_6": {
+            "name": "Generated Hard 6",
+            "max_frames": 3600,
+            "image": "assets/tracks/gen_hard_6.png",
+            "checkpoints": "data/tracks/gen_hard_6.json",
+            "start_pos": [
+                2269,
+                1167
+            ],
+            "start_angle": 317
         }
     }
 }

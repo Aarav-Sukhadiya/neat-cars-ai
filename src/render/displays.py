@@ -13,39 +13,21 @@ import numpy as np
 import pygame
 
 from src.ai.episode import EpisodeObserver, Frame
+from src.render import theme
 from src.render.car import Car
-from src.render.colors import Color
-from src.render.fonts import get_font
-from src.render.neural_network.nn import NN
+from src.render.hud import Sidebar, TopBar
 
-REFERENCE_COLOR = (255, 200, 0)     # the reference (fixed-brain) car: gold
+REFERENCE_COLOR = theme.REF         # the reference (fixed-brain) car: gold
 REFERENCE_OUTLINE = (20, 20, 20)
 SIM_FPS = 60.0                      # simulated frames per (virtual) second
 HEADLESS_PRINT_INTERVAL = 0.066     # seconds between terminal redraws (~15 FPS)
 _ANSI_CLEAR = "\033[H\033[2J\033[3J"
 
 
-class _BestBrain:
-    """Network view of the episode's fittest car, built only when the lead changes
-    (building one is expensive for big populations)."""
-
-    def __init__(self, position):
-        self.position = position
-        self._key = None
-        self.nn = None
-
-    def update(self, car_ai):
-        if car_ai.best_index < 0:
-            return None
-        key = (id(car_ai), car_ai.best_index)
-        if key != self._key:
-            _, genome = car_ai.genomes[car_ai.best_index]
-            self.nn = NN(car_ai.config, genome, self.position)
-            self._key = key
-        for node in self.nn.nodes:
-            node.inputs = car_ai.best_inputs
-            node.output = car_ai.best_choice
-        return self.nn
+def brain_size(genome) -> tuple:
+    """``(hidden nodes, enabled connections)`` of a genome."""
+    hidden = sum(1 for k in genome.nodes if k >= 4)
+    return hidden, sum(1 for c in genome.connections.values() if c.enabled)
 
 
 def _lead_car(vp):
@@ -74,7 +56,6 @@ class TerminalDisplay(EpisodeObserver):
 
     def __init__(self, engine):
         self.engine = engine
-        self.brain = _BestBrain((0, 0))
         self._last_print = 0.0
 
     def on_frame(self, frame: Frame) -> None:
@@ -88,7 +69,7 @@ class TerminalDisplay(EpisodeObserver):
 
     def render(self, frame: Frame) -> str:
         e, car_ai = self.engine, frame.car_ai
-        nn = self.brain.update(car_ai)
+        hidden, conns = brain_size(car_ai.genomes[car_ai.best_index][1]) if car_ai.best_index >= 0 else (0, 0)
         total = len(car_ai.cars)
         bar = "=================================================="
         lines = [
@@ -104,7 +85,7 @@ class TerminalDisplay(EpisodeObserver):
             f" Median Fitness: {frame.median_fitness:,.1f}",
             f" Survival Rate : {(car_ai.remaining_cars / total * 100.0):.1f}%",
             f" Live Top Speed: {_max_speed(car_ai.vector_physics) * SIM_FPS:,.1f} px/s",
-            f" Brain Size    : {len(nn.nodes) if nn else 0} Nodes / {len(nn.connections) if nn else 0} Conns",
+            f" Brain Size    : {hidden} hidden nodes / {conns} connections",
             bar,
         ]
         m = e.memory
@@ -148,13 +129,12 @@ class TerminalDisplay(EpisodeObserver):
 
 
 class WindowDisplay(EpisodeObserver):
-    """Draws the track, cars, minimap, stats sidebar and the leader's network."""
+    """Track view (top bar, cars, checkpoints, minimap, legend) and the HUD sidebar."""
 
     def __init__(self, engine):
         self.engine = engine
-        self.brain = _BestBrain((engine.WIDTH - engine.SIDEBAR_WIDTH + 30, 270))
-        self.checkpoint_font = pygame.font.SysFont(None, 24)
-        self._checkpoint_labels = {}
+        self.top_bar = TopBar()
+        self.sidebar = Sidebar()
 
     def on_start(self, car_ai, track) -> None:
         if len(self.engine.train_specs) > 1:
@@ -183,16 +163,33 @@ class WindowDisplay(EpisodeObserver):
                 pygame.draw.line(screen, REFERENCE_COLOR, center, cam.apply(hit), 1)
         pygame.draw.polygon(screen, REFERENCE_COLOR if car.alive else (140, 110, 0), corners)
         pygame.draw.polygon(screen, REFERENCE_OUTLINE, corners, 3)
-        pygame.draw.line(screen, Color.YELLOW, corners[3], corners[0], 4)
-        label = get_font("monospace", 16).render("REF", True, REFERENCE_OUTLINE, REFERENCE_COLOR)
+        pygame.draw.line(screen, (255, 245, 200), corners[3], corners[0], 4)
+        label = theme.font(13, bold=True).render(" REF ", True, REFERENCE_OUTLINE, REFERENCE_COLOR)
         screen.blit(label, (center[0] - label.get_width() // 2, center[1] - Car.CAR_SIZE_Y - label.get_height()))
 
+    def _draw_checkpoints(self, screen, cam, car_ai, lead) -> None:
+        """Start line green, the leader's next checkpoint highlighted, the rest faint."""
+        cps = car_ai.checkpoints
+        if not cps:
+            return
+        vp = car_ai.vector_physics
+        target = int(vp.cp_index[lead]) % len(cps) if lead is not None and vp.has_checkpoints else -1
+        view = pygame.Rect(cam.offset_x - 300, cam.offset_y - 300, cam.width + 600, cam.height + 600)
+        for i, cp in enumerate(cps):
+            if not view.collidepoint(cp[0], cp[1]) and not view.collidepoint(cp[2], cp[3]):
+                continue
+            p1, p2 = cam.apply((cp[0], cp[1])), cam.apply((cp[2], cp[3]))
+            color = theme.GOOD if i == 0 else (theme.WARN if i == target else (150, 120, 60))
+            pygame.draw.line(screen, color, p1, p2, 3 if i in (0, target) else 1)
+            mid = ((p1[0] + p2[0]) / 2, (p1[1] + p2[1]) / 2)
+            theme.text(screen, str(i), mid, 12, color if i in (0, target) else (190, 160, 100), "center", bold=True)
+
     def _draw_legend(self, screen, frame: Frame) -> None:
-        """Box in the bottom-left corner: what the colours mean, and the reference car's live stats."""
+        """Bottom-left: what the colours mean, and the reference car's live stats."""
         e = self.engine
-        font = get_font("monospace", 15)
-        lines = [(Color.BLUE, "Evolved cars (green lines: the best one's sensors)"),
-                 (None, "Minimap: green = alive, red = crashed")]
+        lines = [(theme.CAR, "Evolved cars (ring: the leading car)"),
+                 (theme.POS, "Leading car's sensors"),
+                 (theme.WARN, "Its next checkpoint (start line green)")]
         if frame.companions:
             ref = frame.companions[0]
             vp = ref.vector_physics
@@ -200,40 +197,29 @@ class WindowDisplay(EpisodeObserver):
             crossed = int(vp.cp_index[0]) if vp.has_checkpoints else 0
             name = os.path.basename(e.reference_path or "reference")
             lines += [(REFERENCE_COLOR, f"REF: fixed brain ({name})"),
-                      (None, f"  {'ALIVE' if vp.alive[0] else 'CRASHED'}  {crossed / n_cp:.2f} laps  "
-                             f"cp {crossed}  {float(vp.speed[0]):.0f} px/f"),
-                      (None, f"  Camera on {'REF' if e.follow_reference else 'the best car'}: "
-                             f"press F for {'the best car' if e.follow_reference else 'REF'}")]
-        width = max(font.size(text)[0] for _, text in lines) + 40
-        box = pygame.Surface((width, 22 * len(lines) + 12), pygame.SRCALPHA)
-        box.fill((10, 10, 15, 190))
-        for i, (color, text) in enumerate(lines):
-            y = 6 + 22 * i
+                      (None, f"{'ALIVE' if vp.alive[0] else 'CRASHED'} · {crossed / n_cp:.2f} laps · "
+                             f"cp {crossed} · {float(vp.speed[0]):.0f} px/f"),
+                      (None, f"Press F to follow {'the leading car' if e.follow_reference else 'REF'}")]
+        f = theme.font(13)
+        width = max(f.size(t)[0] for _, t in lines) + 44
+        height = 20 * len(lines) + 14
+        rect = pygame.Rect(16, e.HEIGHT - height - 16, width, height)
+        box = pygame.Surface(rect.size, pygame.SRCALPHA)
+        box.fill((*theme.BG, 215))
+        screen.blit(box, rect)
+        pygame.draw.rect(screen, theme.EDGE, rect, width=1, border_radius=8)
+        for i, (color, t) in enumerate(lines):
+            y = rect.y + 8 + 20 * i
             if color:
-                pygame.draw.rect(box, color, (10, y + 4, 14, 12))
-            box.blit(font.render(text, True, (230, 230, 230)), (32, y))
-        screen.blit(box, (20, e.HEIGHT - box.get_height() - 20))
-
-    def _checkpoint_label(self, i: int) -> pygame.Surface:
-        label = self._checkpoint_labels.get(i)
-        if label is None:
-            label = self.checkpoint_font.render(str(i), True, (255, 255, 255))
-            self._checkpoint_labels[i] = label
-        return label
+                pygame.draw.rect(screen, color, (rect.x + 12, y + 3, 12, 12), border_radius=3)
+            theme.text(screen, t, (rect.x + 32, y), 13, theme.TEXT if color else theme.MUTED)
 
     def draw(self, frame: Frame, lead) -> None:  # pragma: no cover
         e, car_ai = self.engine, frame.car_ai
         screen, cam = e.screen, e.camera
-        screen.fill((15, 15, 20))
+        screen.fill(theme.BG)
         screen.blit(e.track.get_surface(), (-cam.offset_x, -cam.offset_y))
-
-        # Checkpoints: start line green, others orange, numbered.
-        for i, cp in enumerate(car_ai.checkpoints):
-            p1 = cam.apply((cp[0], cp[1]))
-            p2 = cam.apply((cp[2], cp[3]))
-            color = (255, 165, 0) if i > 0 else (0, 255, 0)
-            pygame.draw.line(screen, color, p1, p2, 2)
-            screen.blit(self._checkpoint_label(i), ((p1[0] + p2[0]) / 2, (p1[1] + p2[1]) / 2))
+        self._draw_checkpoints(screen, cam, car_ai, lead)
 
         # Cars (skip those entirely outside the viewport).
         margin = Car.CAR_SIZE_X
@@ -247,32 +233,18 @@ class WindowDisplay(EpisodeObserver):
             self._draw_reference(screen, cam, ref_ai)
 
         if lead is not None:
-            shifted_center = cam.apply(car_ai.cars[lead].center)
+            center = cam.apply(car_ai.cars[lead].center)
             for hit, _ in car_ai.get_sensors(lead):
-                shifted_sensor = cam.apply(hit)
-                pygame.draw.line(screen, Color.GREEN, shifted_center, shifted_sensor, 2)
-                pygame.draw.circle(screen, Color.RED, shifted_sensor, 4)
+                p = cam.apply(hit)
+                pygame.draw.line(screen, theme.POS, center, p, 2)
+                pygame.draw.circle(screen, theme.NEG, p, 4)
+            pygame.draw.circle(screen, theme.TEXT, center, 22, 2)          # ring around the leader
 
+        track_w = e.WIDTH - e.SIDEBAR_WIDTH
+        self.top_bar.draw(screen, (0, 0, track_w, TopBar.HEIGHT), frame, e)
         cam_rect = pygame.Rect(cam.offset_x, cam.offset_y, cam.width, cam.height)
-        e.minimap.draw(screen, car_ai.cars, cam_rect, (20, 20),
+        e.minimap.draw(screen, car_ai.cars, cam_rect, (16, TopBar.HEIGHT + 12),
                        highlights=[(r.cars[0].center, REFERENCE_COLOR) for r in frame.companions])
         self._draw_legend(screen, frame)
-
-        nn = self.brain.update(car_ai)
-        e.stats_panel.draw(
-            screen,
-            x_offset=e.WIDTH - e.SIDEBAR_WIDTH, y_offset=0,
-            generation=e.generation,
-            total_cars=len(car_ai.cars),
-            alive=car_ai.remaining_cars,
-            time_left=frame.frames_left / SIM_FPS,
-            time_limit=frame.max_frames / SIM_FPS,
-            best_fitness=car_ai.best_fitness,
-            median_fitness=frame.median_fitness,
-            max_speed=_max_speed(car_ai.vector_physics),
-            best_net_nodes=len(nn.nodes) if nn else 0,
-            best_net_conns=len(nn.connections) if nn else 0,
-        )
-        if nn:
-            nn.draw(screen)
+        self.sidebar.draw(screen, (track_w, 0, e.SIDEBAR_WIDTH, e.HEIGHT), frame, e, lead)
         pygame.display.update()

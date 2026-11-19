@@ -37,8 +37,9 @@ def test_end_generation_records_and_hall_of_fame(tmp_path, capsys):
     genomes = _genomes(20)
     survived = [i % 2 == 0 for i in range(20)]
     m.end_generation(1, genomes, survived, best_avg_speed=300.0, peak_median=7.0)
-    assert m.prev_gen == {"gen": 1, "best_fitness": 18.0, "median_fitness": 7.0,
+    assert m.prev_gen == {"gen": 1, "best_fitness": 18.0, "top_fitness": 19.0, "median_fitness": 7.0,
                           "survival_rate": 50.0, "avg_speed": 300.0}
+    assert m.history == [m.prev_gen]
     assert m.best_fitness == (18.0, 1) and m.survival_rate == (50.0, 1)
     assert [f for f, _ in m.hall_of_fame] == sorted(range(4, 20), reverse=True)[:HALL_OF_FAME_SIZE]
     assert all(g is not live for (_, g), (_, live) in zip(m.hall_of_fame, genomes))   # copies

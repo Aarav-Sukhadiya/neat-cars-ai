@@ -46,7 +46,6 @@ from src.render.camera import Camera
 from src.render.car import Car
 from src.render.displays import SIM_FPS, EventPump, TerminalDisplay, WindowDisplay
 from src.render.minimap import Minimap
-from src.render.stats_panel import StatsPanel
 from src.tracks import TRACK_CONFIG_PATH, LoadedTrack, TrackCatalog
 
 NEAT_CHECKPOINT_DIR = "neat_checkpoints"   # under data_dir, GUI mode with debug reporters
@@ -61,7 +60,8 @@ class UserQuit(Exception):
 class Engine:
     WIDTH = 1900
     HEIGHT = 1080
-    SIDEBAR_WIDTH = 400
+    SIDEBAR_WIDTH = 460
+    MINIMAP_WIDTH = 240
     FPS = 60
 
     def __init__(self, neat_config_path: str, debug: bool, max_simulations: int, headless: bool = False,
@@ -114,11 +114,11 @@ class Engine:
                 desk_w, desk_h = 1920, 1080
             Engine.WIDTH = max(800, min(1920, int(desk_w * 0.95)))
             Engine.HEIGHT = max(600, min(1080, int(desk_h * 0.95)))
-            Engine.SIDEBAR_WIDTH = min(400, int(Engine.WIDTH * 0.25))
+            Engine.SIDEBAR_WIDTH = max(340, min(460, int(Engine.WIDTH * 0.3)))
         else:
             Engine.WIDTH = 1920
             Engine.HEIGHT = 1080
-            Engine.SIDEBAR_WIDTH = 400
+            Engine.SIDEBAR_WIDTH = 460
 
         self.neat_config_path = neat_config_path
         self.debug = debug
@@ -183,7 +183,6 @@ class Engine:
         self._views = {spec.key: self._make_views(spec) for spec in self.train_specs + self.eval_specs}
         self._use_spec(primary)
 
-        self.stats_panel = None if self.HEADLESS else StatsPanel(self.SIDEBAR_WIDTH, self.HEIGHT)
 
         self.memory = RunMemory(self.run_key, data_dir, target_survival=target_survival, infinite=infinite)
 
@@ -194,8 +193,7 @@ class Engine:
     def _make_views(self, spec: LoadedTrack):
         """Camera and minimap for one track."""
         camera = Camera(self.WIDTH - self.SIDEBAR_WIDTH, self.HEIGHT, spec.width, spec.height)
-        minimap = Minimap(self.SIDEBAR_WIDTH - 40, (self.SIDEBAR_WIDTH - 40) * (spec.height / spec.width),
-                          spec.width, spec.height)
+        minimap = Minimap(self.MINIMAP_WIDTH, self.MINIMAP_WIDTH * (spec.height / spec.width), spec.width, spec.height)
         minimap.set_track_surface(spec.track.surface)
         return camera, minimap
 

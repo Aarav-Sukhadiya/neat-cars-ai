@@ -78,6 +78,7 @@ class RunMemory:
         self.survival_rate = (0.0, 0)
         self.avg_speed = (0.0, 0)
         self.prev_gen: Optional[dict] = None      # the last finished generation's stats
+        self.history: List[dict] = []             # every finished generation's stats, in order
 
         self.hall_of_fame: List[tuple] = self._load_hall_of_fame()   # [(fitness, genome)], best first
 
@@ -187,13 +188,16 @@ class RunMemory:
             if survival_rate > self.survival_rate[0]:
                 self.survival_rate = (survival_rate, gen)
 
+        fits = [g.fitness for _, g in genomes if g.fitness is not None]
         self.prev_gen = {
             'gen': gen,
-            'best_fitness': best_survivor_fit,
+            'best_fitness': best_survivor_fit,              # best car that survived the timer
+            'top_fitness': max(fits, default=0.0),         # best car, crashed or not
             'median_fitness': peak_median,
             'survival_rate': survival_rate,
             'avg_speed': best_avg_speed,
         }
+        self.history.append(dict(self.prev_gen))
 
         self.update_hall_of_fame(genomes)
 

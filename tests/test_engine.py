@@ -105,7 +105,7 @@ def test_end_of_generation_stats_and_hall_of_fame(workdir, capsys):
     capsys.readouterr()
 
     stats = engine.memory.prev_gen
-    assert set(stats) == {"gen", "best_fitness", "median_fitness", "survival_rate", "avg_speed"}
+    assert set(stats) == {"gen", "best_fitness", "top_fitness", "median_fitness", "survival_rate", "avg_speed"}
     # Regression: avg_speed was always 0 (driven distance was never synced from the physics arrays).
     assert stats["avg_speed"] > 0
 

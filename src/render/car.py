@@ -9,6 +9,7 @@ world rules' own (``src/ai/vector_physics.py``), re-exported for the renderers.
 
 import pygame
 from src.ai import vector_physics as world
+from src.render import theme
 from src.render.colors import Color
 
 
@@ -65,7 +66,7 @@ class Car:
         if not self.corners:
             return
 
-        color = Color.BLUE if self.alive else Color.RED
+        color = theme.CAR if self.alive else theme.BAD
 
         if camera:
             shifted_corners = [camera.apply(c) for c in self.corners]
@@ -76,7 +77,7 @@ class Car:
 
         front_left = shifted_corners[3]
         front_right = shifted_corners[0]
-        pygame.draw.line(screen, Color.YELLOW, front_left, front_right, 4)
+        pygame.draw.line(screen, (200, 220, 255), front_left, front_right, 3)
 
         if Car.DRAW_SENSORS and self.alive and self.sensors:
             shifted_center = camera.apply(self.center) if camera else self.center

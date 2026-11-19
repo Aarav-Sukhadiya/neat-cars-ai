@@ -10,9 +10,9 @@ import pygame
 _cache = {}
 
 
-def get_font(name, size: int, fallback: str = "monospace") -> pygame.font.Font:
-    """``pygame.font.SysFont(name, size)``, cached until the next ``pygame.quit()``."""
-    key = (name, size)
+def get_font(name, size: int, fallback: str = "monospace", bold: bool = False) -> pygame.font.Font:
+    """``pygame.font.SysFont(name, size, bold)``, cached until the next ``pygame.quit()``."""
+    key = (name, size, bold)
     font = _cache.get(key)
     if font is None:
         if not _cache:
@@ -21,8 +21,8 @@ def get_font(name, size: int, fallback: str = "monospace") -> pygame.font.Font:
         if not pygame.font.get_init():
             pygame.font.init()
         try:
-            font = pygame.font.SysFont(name, size)
+            font = pygame.font.SysFont(name, size, bold=bold)
         except Exception:
-            font = pygame.font.SysFont(fallback, size)
+            font = pygame.font.SysFont(fallback, size, bold=bold)
         _cache[key] = font
     return font

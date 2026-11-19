@@ -3,6 +3,7 @@
 
 import pygame
 from src.render.colors import Color
+from src.render.fonts import get_font
 
 # ------------------ GLOBAL VARIABLES ------------------
 
@@ -24,7 +25,10 @@ class Node:
     SPACING = 5
     LAYER_SPACING = 100
     CONNECTION_WIDTH = 1
-    FONT = pygame.font.SysFont("comicsans", 15)
+
+    @staticmethod
+    def font() -> pygame.font.Font:
+        return get_font("comicsans", 15)
 
     def __init__(self, id: int, x: int, y: int, type: int, colors: list, label: str = "", index: int = 0):
         self.id = id
@@ -47,7 +51,7 @@ class Node:
             screen, color_scheme[1], (self.x, self.y), Node.RADIUS - 2)
 
         if self.type != NodeType.HIDDEN:
-            text = Node.FONT.render(self.label, 1, Color.BLACK)
+            text = Node.font().render(self.label, 1, Color.BLACK)
             screen.blit(text, (self.x + (self.type-1) * ((text.get_width()
                             if not self.type else 0) + Node.RADIUS + 5), self.y - text.get_height()/2))
 

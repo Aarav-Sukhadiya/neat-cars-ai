@@ -5,6 +5,8 @@ Stats panel renderer — draws the 400x1080 HUD sidebar on the right.
 import pygame
 import math
 
+from src.render.fonts import get_font
+
 _BG          = (15,  15,  20)
 _BORDER      = (50,  50,  60)
 _LABEL       = (130, 130, 145)
@@ -15,16 +17,9 @@ _ACCENT_R    = (255,  90,  80)
 _ACCENT_B    = (90,  170, 255)
 _BAR_BG      = (35,  35,  45)
 
-_FONT_CACHE: dict = {}
-
 def _font(name: str, size: int) -> pygame.font.Font:
-    key = (name, size)
-    if key not in _FONT_CACHE:
-        try:
-            _FONT_CACHE[key] = pygame.font.SysFont(name, size, bold=False)
-        except Exception:
-            _FONT_CACHE[key] = pygame.font.SysFont("monospace", size)
-    return _FONT_CACHE[key]
+    # Not a module-level cache of Font objects: those dangle after pygame.quit().
+    return get_font(name, size)
 
 def _label_font(): return _font("segoeui", 18)
 def _value_font(): return _font("segoeui", 30)

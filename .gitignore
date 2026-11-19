@@ -21,3 +21,6 @@ data/diagnostics/
 
 # launcher.py: last-used training settings
 data/launcher_settings.json
+
+# tools/tune_brain.py logs
+data/edited/*.log

@@ -105,6 +105,7 @@ See the **[track authoring guide](docs/TRACKS.md)** for the file formats and the
 | `tools/rebuild_checkpoints.py <id> [--dry-run] [--preview PNG]` | Re-lays a track's checkpoints from its image: traces the road's centreline from the start pose and places wall-to-wall checkpoints every 150 px. For simple loops; refuses tracks with crossings. Keeps the old file as `.bak`. |
 | `tools/diagnose_tracks.py [ids...] [--generations N] [--pop N]` | Trains a fresh population on each track and follows every car: survival, wall crashes vs. starvation, how far cars get and the checkpoints where they die, per generation. Writes `data/diagnostics/stats.json` and a death map per track. |
 | `tools/edit_brain.py list\|set\|drive <brain.pkl>` | Lists a trained brain's weights by name, hand-edits them into a new file, and test-drives a brain on any track. |
+| `tools/tune_brain.py --out <pkl> [--start <pkl>] [--mode safe\|fast]` | Hand-designs and tunes a **fixed** brain (7 sensors -> 4 actions, never evolves), e.g. for `--reference-brain`. `data/edited/fixed_brain.pkl` was made with it. |
 | `tools/create_*.py` | Scripts that generated the built-in tracks. |
 
 ## Testing

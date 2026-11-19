@@ -40,8 +40,8 @@
             "checkpoints": "data/tracks/no_loop.json",
             "max_frames": 7200,
             "start_pos": [
-                107,
-                476
+                321,
+                1428
             ],
             "start_angle": 70
         },

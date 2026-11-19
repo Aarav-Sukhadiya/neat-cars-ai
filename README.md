@@ -90,7 +90,10 @@ See the **[track authoring guide](docs/TRACKS.md)** for the file formats and the
 | `tools/manual_checkpoint_tool.py <image>` | Place checkpoints by hand on any track image (WASD pan, +/- length, hold right-click to rotate, left-click to place, U undo, **ENTER** save). |
 | `tools/auto_import.py <image>` | Click along the road; nodes snap to the centre and wall-to-wall checkpoints are generated automatically. |
 | `tools/generate_tracks.py [--count N] [--difficulty easy\|medium\|hard\|mixed]` | Procedurally generates random closed-loop training tracks (varying width, round obstacles on medium/hard), with checkpoints, and registers them as `gen_<difficulty>_<seed>`. |
-| `tools/validate_track.py [ids...]` | Checks registered tracks: start pose vs. walls, checkpoint gaps, crossed or oversized checkpoints. **Run it after creating a track.** |
+| `tools/validate_track.py [ids...]` | Checks registered tracks: start pose vs. walls, checkpoint gaps, misplaced, crossed or oversized checkpoints (checkpoints through an obstacle in the road are only noted). **Run it after creating a track.** |
+| `tools/rebuild_checkpoints.py <id> [--dry-run] [--preview PNG]` | Re-lays a track's checkpoints from its image: traces the road's centreline from the start pose and places wall-to-wall checkpoints every 150 px. For simple loops; refuses tracks with crossings. Keeps the old file as `.bak`. |
+| `tools/diagnose_tracks.py [ids...] [--generations N] [--pop N]` | Trains a fresh population on each track and follows every car: survival, wall crashes vs. starvation, how far cars get and the checkpoints where they die, per generation. Writes `data/diagnostics/stats.json` and a death map per track. |
+| `tools/edit_brain.py list\|set\|drive <brain.pkl>` | Lists a trained brain's weights by name, hand-edits them into a new file, and test-drives a brain on any track. |
 | `tools/create_*.py` | Scripts that generated the built-in tracks. |
 
 ## Testing

@@ -191,6 +191,7 @@ The suite runs without a display and never touches your real `data/` files. The 
 | `Invalid track id N` | Use a number listed by `python main.py --help` |
 | `ModuleNotFoundError` inside the venv | The venv points at a Python that changed; delete `venv/` and recreate it |
 | Every car dies in the first second | The start pose is in a wall or facing one. Run `python tools/validate_track.py <id>` and fix `start_pos` / `start_angle` |
+| A track never improves | Run `python tools/diagnose_tracks.py <id>`: if most deaths pile up before one checkpoint, look at that spot on `data/diagnostics/<track>.png`. Checkpoints laid along the road or missing on part of the loop can be re-laid with `python tools/rebuild_checkpoints.py <id>` |
 | Cars drive but fitness stays near 0 | They aren't crossing checkpoint 0. Make sure the car spawns before it, and run the validator |
 | `[GPU] ... (CPU)` at start-up | torch or cupy isn't installed or can't see CUDA. Training still works, just slower |
 | Training stops on its own | It hit the 50-generation stagnation stop; add `--infinite` to keep going |

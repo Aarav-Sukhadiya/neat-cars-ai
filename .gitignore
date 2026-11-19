@@ -15,3 +15,6 @@ htmlcov/
 # neat-python training checkpoints (written by main.py in GUI mode)
 neat-checkpoint-*
 data/neat_checkpoints/
+
+# tools/diagnose_tracks.py output
+data/diagnostics/

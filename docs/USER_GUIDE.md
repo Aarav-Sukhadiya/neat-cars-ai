@@ -130,7 +130,7 @@ python play.py --track 2 --crash   # walls count; press R to respawn
 | Scroll wheel | Zoom in / out |
 | R | Respawn after a crash (`--crash` only) |
 
-The sidebar shows your speed, fitness and checkpoints crossed, scored the same way as the AI. The next checkpoint is drawn in yellow. Use this to test a new track before training on it.
+Your car follows the same world rules as the AI cars (the same 30×30 hitbox, wall rule, sensors and checkpoint scoring), only with smoother, analog handling and no starvation timer. The sidebar shows your speed, fitness and checkpoints crossed, scored the same way as the AI. The next checkpoint is drawn in yellow. Use this to test a new track before training on it.
 
 ## Creating your own tracks
 

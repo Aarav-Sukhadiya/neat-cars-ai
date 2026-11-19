@@ -12,14 +12,15 @@ main.py ──► Engine (src/render/engine.py)
               │
               ▼  once per generation
             run_simulation(genomes)
-              ├─ CarAI(genomes)                       src/ai/car_ai.py
-              │    ├─ GPUBatchInference (all networks) src/gpu/gpu_inference.py
-              │    ├─ GPURaycast (sensors)             src/gpu/gpu_raycast.py
-              │    └─ VectorizedPhysics (all cars)     src/ai/vector_physics.py
-              │
-              ├─ loop until all cars dead or MAX_FRAMES reached:
-              │    CarAI.compute()  ── raycast → infer → act → physics → fitness
-              │    render frame (GUI) or print stats (headless)
+              ├─ run_episode(genomes, track, start)   src/ai/episode.py   (one per training track)
+              │    ├─ CarAI(genomes)                       src/ai/car_ai.py
+              │    │    ├─ GPUBatchInference (all networks) src/gpu/gpu_inference.py
+              │    │    ├─ GPURaycast (sensors)             src/gpu/gpu_raycast.py
+              │    │    └─ VectorizedPhysics (world rules)  src/ai/vector_physics.py
+              │    ├─ loop until all cars dead or the track's max_frames:
+              │    │    CarAI.compute()  ── raycast → infer → act → physics → fitness
+              │    │    observer.on_frame(): WindowDisplay | TerminalDisplay | EventPump
+              │    └─ EpisodeResult (per-car fitness, alive, distance, checkpoints)
               │
               └─ _end_generation(): records, Hall of Fame, termination checks
 ```
@@ -29,14 +30,16 @@ main.py ──► Engine (src/render/engine.py)
 | Module | Responsibility |
 |---|---|
 | `main.py` | CLI parsing and building the `Engine`. |
-| `play.py` | Manual driving mode (`HumanCar` with its own handling model). |
+| `play.py` | Manual driving mode: `HumanDriver`, analog keyboard handling plugged into the same world rules, hitbox and raycaster as training. |
 | `src/tracks.py` | The track catalog (`config/track_config.json`: id ↔ key, entry defaults, `register_track`) and `LoadedTrack` (images, mask, checkpoints, start pose, `wall_pixels`). Owns the wall rule. Used by training, `play.py` and the tools. |
 | `src/render/engine.py` | The NEAT run loop, per-generation stats, Hall of Fame, termination, GUI/terminal output. |
-| `src/ai/car_ai.py` | One generation: builds the cars and inference backend, and runs the per-frame pipeline. |
-| `src/ai/vector_physics.py` | Authoritative physics state for all cars (NumPy arrays): kinematics, collisions, checkpoints, fitness. |
+| `src/ai/episode.py` | `run_episode`: one episode of every genome on one track (frame loop, episode length, `EpisodeResult`), with an `EpisodeObserver` called between frames. |
+| `src/ai/car_ai.py` | The cars of one episode: builds the inference backend and steps every car one frame (`compute`). |
+| `src/ai/vector_physics.py` | The world rules for every car, AI or human (NumPy arrays): the 30×30 hitbox, movement, swept collisions, checkpoints, starvation, fitness, `pose_is_clear`. The control models plug in at `apply_actions` (AI) or by setting `speed`/`angle` before `advance` (human). |
+| `src/render/displays.py` | Episode observers: `WindowDisplay` (pygame), `TerminalDisplay` (headless dashboard), `EventPump` (held-out evaluation in GUI mode). |
 | `src/gpu/gpu_raycast.py` | Sensor raycasting: a CUDA kernel via CuPy, or a chunked NumPy fallback. |
 | `src/gpu/gpu_inference.py` | Batched, exact evaluation of every genome's feed-forward network with PyTorch. |
-| `src/render/car.py` | `Car`: per-car render state, plus a scalar physics/reward model used by manual mode, fallbacks and tests. Defines the shared constants (`SENSOR_ANGLES`, sizes, speeds). |
+| `src/render/car.py` | `Car`: what is drawn for one car (synced from the world rules). Re-exports the size/speed constants and defines `SENSOR_ANGLES`. |
 | `src/render/camera.py`, `minimap.py`, `stats_panel.py`, `neural_network/` | GUI pieces. |
 | `src/render/track.py` | Holds the visual `surface` and the collision `mask_surface`. |
 | `tools/` | Track authoring and validation (see [TRACKS.md](TRACKS.md)). |
@@ -110,8 +113,8 @@ The CUDA kernel uses one thread per (car, ray) and writes `[distances | hit_x | 
 All off by default; then a generation is exactly the classic single-track episode.
 
 * **Several training tracks** (`--tracks`): `run_simulation` runs one episode per track
-  (`_run_episode`; `CarAI(count_generation=False)` for all but the first, so the
-  generation counter advances once). Each track's fitness is scaled to
+  (`run_episode`); the generation number comes from the NEAT population, so it advances
+  once per generation. Each track's fitness is scaled to
   laps (`max_fitness / LoadedTrack.lap_scale`, `1000 × checkpoints`); genome fitness is the
   **minimum** over tracks plus `0.001 ×` the mean (tie-break). A plain mean was tried and
   rejected: brains raced 40–50 laps round the easiest track at ~100 px/frame and crashed

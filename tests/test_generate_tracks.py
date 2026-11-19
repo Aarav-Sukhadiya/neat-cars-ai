@@ -9,9 +9,7 @@ import zlib
 import numpy as np
 import pytest
 
-from src.ai.vector_physics import VectorizedPhysics
-from src.render.car import Car
-from src.render.track import Track
+from src.ai.vector_physics import VectorizedPhysics, box_corners, distance_to_segment
 
 
 def _load_tool(name):
@@ -59,12 +57,9 @@ def test_start_pose_is_clear_and_before_checkpoint_0(track):
     _, t = track
     wall = ~t["road"]
     sx, sy = t["start_pos"]
-    r = math.radians(360 - t["start_angle"])
-    c, s = math.cos(r), math.sin(r)
-    for dx in (-15, 15):
-        for dy in (-15, 15):
-            assert not validate_track._is_wall(wall, sx + dx * c - dy * s, sy + dx * s + dy * c)
-    d0 = Car.distance_to_line((sx, sy), t["checkpoints"][0][:2], t["checkpoints"][0][2:])
+    for x, y in box_corners(sx, sy, t["start_angle"]):
+        assert not validate_track._is_wall(wall, x, y)
+    d0 = distance_to_segment((sx, sy), t["checkpoints"][0][:2], t["checkpoints"][0][2:])
     assert 100 < d0 < 200
 
 
@@ -87,8 +82,8 @@ def test_a_simple_driver_completes_a_lap(track):
     _, t = track
     pixels = np.where(t["road"], 0, 255).astype(np.uint8)
     h, w = pixels.shape
-    car = Car([t["start_pos"][0] - 15, t["start_pos"][1] - 15], Track(1, 1), angle=t["start_angle"])
-    vp = VectorizedPhysics([car], w, h, t["checkpoints"])
+    vp = VectorizedPhysics([t["start_pos"][0] - 15, t["start_pos"][1] - 15], t["start_angle"], w, h,
+                           t["checkpoints"])
     cl = t["guide"]
     n_cps = len(t["checkpoints"])
     for _ in range(20000):

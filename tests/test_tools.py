@@ -4,8 +4,6 @@ import numpy as np
 import pygame
 import pytest
 
-from src.render.car import Car
-from src.render.track import Track
 
 
 def _load_tool(name):
@@ -69,26 +67,6 @@ def test_all_configured_tracks_have_valid_start():
     for key, entry in tracks.items():
         errors, _ = validate_track.validate(key, entry)
         assert not errors, (key, errors)
-
-
-def test_human_car_scores_checkpoints():
-    """Regression: manual mode never advanced checkpoints, so its fitness never grew."""
-    import importlib.util
-    spec = importlib.util.spec_from_file_location("play", "play.py")
-    play = importlib.util.module_from_spec(spec)
-    spec.loader.exec_module(play)
-    pygame.init()
-    surf = pygame.Surface((1000, 1000))
-    surf.fill((0, 0, 0))
-    track = Track(1000, 1000)
-    car = play.HumanCar([100, 100], track, [[200, 0, 200, 300]])
-    car.angle = 0
-    car.speed = 10
-    for _ in range(12):
-        car.update(surf)
-    assert car.current_checkpoint_index == 1
-    assert car.get_reward() > 0
-    assert len(car.sensors) == len(Car.SENSOR_ANGLES)
 
 
 # Regression: re-saving a track from auto_import / manual_checkpoint_tool replaced the

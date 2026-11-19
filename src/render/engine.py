@@ -39,6 +39,7 @@ import numpy as np
 import pygame
 
 from src.ai.episode import EpisodeResult, StartPose, run_episode
+from src.ai.vector_physics import pose_is_clear
 from src.render.camera import Camera
 from src.render.car import Car
 from src.render.displays import SIM_FPS, EventPump, TerminalDisplay, WindowDisplay
@@ -407,17 +408,6 @@ class Engine:
     # Random starts and held-out evaluation
     # ------------------------------------------------------------------
 
-    @staticmethod
-    def _pose_is_clear(wall: np.ndarray, cx: float, cy: float, angle: float, ahead: float) -> bool:
-        """The car box at (cx, cy) heading ``angle``, and ``ahead`` px of road in front, are free."""
-        h, w = wall.shape
-        r = math.radians(360 - angle)
-        c, s = math.cos(r), math.sin(r)
-        half = Car.CAR_SIZE_X / 2
-        pts = [(cx + dx * c - dy * s, cy + dx * s + dy * c) for dx in (-half, half) for dy in (-half, half)]
-        pts += [(cx + c * d, cy + s * d) for d in np.arange(0, ahead, 5.0)]
-        return all(0 <= x < w and 0 <= y < h and not wall[int(y), int(x)] for x, y in pts)
-
     def _episode_start(self, spec: LoadedTrack) -> StartPose:
         """Start pose of this generation's episode on ``spec``.
 
@@ -440,7 +430,7 @@ class Engine:
             d /= norm
             cx, cy = mids[k] - d * RANDOM_START_BEHIND_PX
             angle = math.degrees(math.atan2(-d[1], d[0]))
-            if self._pose_is_clear(wall, cx, cy, angle, RANDOM_START_BEHIND_PX):
+            if pose_is_clear(wall, cx, cy, angle, RANDOM_START_BEHIND_PX):
                 return StartPose([cx - Car.CAR_SIZE_X / 2, cy - Car.CAR_SIZE_Y / 2], angle,
                                  list(cps[k:]) + list(cps[:k]))
         return StartPose.of(spec)

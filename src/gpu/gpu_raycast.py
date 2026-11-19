@@ -3,8 +3,8 @@ GPU-accelerated raycast sensor computation for all cars simultaneously.
 
 The wall map is uploaded to the GPU once (and again only if a different
 array is passed). Every frame, all ``cars x 7`` rays are marched in parallel
-by a small CUDA kernel, one thread per ray, replacing the per-car per-ray
-pixel-walking loop in ``Car.check_sensor``.
+by a small CUDA kernel, one thread per ray. Training and manual mode (``play.py``)
+both use it.
 
 Falls back to a vectorised NumPy implementation if CuPy/CUDA is unavailable.
 Both paths return the same values: the ray stops at the first wall pixel or the

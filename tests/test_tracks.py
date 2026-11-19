@@ -52,14 +52,6 @@ def test_wall_rule_is_red_above_200(color, wall):
     assert np.all(pixels == (255 if wall else 0))
 
 
-def test_car_uses_the_same_wall_rule():
-    pygame.init()
-    surf = pygame.Surface((2, 1))
-    surf.set_at((0, 0), (255, 0, 0))
-    surf.set_at((1, 0), (150, 150, 150))
-    assert Car.is_wall(surf, 0, 0) and not Car.is_wall(surf, 1, 0)
-
-
 # ---------------------------------------------------------------------------
 # Loading entries
 # ---------------------------------------------------------------------------

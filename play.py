@@ -7,20 +7,24 @@ enable them, then press R to respawn after crashing.
 """
 
 import argparse
-import math
 import sys
 
 import pygame
 
+from src.ai.vector_physics import VectorizedPhysics
+from src.gpu.gpu_raycast import GPURaycast
 from src.render.car import Car
 from src.render.colors import Color
 from src.render.minimap import Minimap
-from src.tracks import TrackCatalog, TrackError, track_help
+from src.tracks import LoadedTrack, TrackCatalog, TrackError, track_help
 
 SIDEBAR_WIDTH = 300
 
 
-class HumanCar(Car):
+class HumanDriver:
+    """A human-driven car: analog keyboard handling (the human control model) on top of
+    the same world rules, hitbox and sensors as training."""
+
     ACCEL = 0.15
     BRAKE = 0.6
     FRICTION = 0.15
@@ -28,46 +32,67 @@ class HumanCar(Car):
     MAX_REVERSE = -8.0
     TURN_SPEED = 1.75
 
-    def __init__(self, position, track, checkpoints, collisions=False):
-        super().__init__(position, track, checkpoints=checkpoints)
-        self.speed = 0.0
+    def __init__(self, track: LoadedTrack, collisions: bool = False):
+        self.track = track
         self.collisions = collisions
+        self.vp = VectorizedPhysics(track.start_pos, track.start_angle, track.width, track.height,
+                                    track.checkpoints, speeds=0.0)
+        self.car = Car(track.start_pos, angle=track.start_angle)
+        self.raycast = GPURaycast(track.width, track.height)
+        self._sync()
 
-    def handle_input(self, keys):
+    @property
+    def speed(self) -> float:
+        return float(self.vp.speed[0])
+
+    @property
+    def alive(self) -> bool:
+        return bool(self.vp.alive[0])
+
+    @property
+    def fitness(self) -> float:
+        return float(self.vp.max_fitness[0])
+
+    @property
+    def checkpoints_crossed(self) -> int:
+        return int(self.vp.cp_index[0]) if self.vp.has_checkpoints else 0
+
+    def handle_input(self, keys) -> None:
+        """W/S accelerate and brake (and reverse), A/D steer; the car coasts to a stop."""
+        speed, angle = self.speed, float(self.vp.angle[0])
         if keys[pygame.K_w]:
-            self.speed += self.ACCEL
+            speed += self.ACCEL
         elif keys[pygame.K_s]:
-            self.speed -= self.BRAKE
+            speed -= self.BRAKE
         else:
-            if self.speed > 0:
-                self.speed -= self.FRICTION
-            elif self.speed < 0:
-                self.speed += self.FRICTION
-            if abs(self.speed) < 0.3:
-                self.speed = 0
-
-        self.speed = max(self.MAX_REVERSE, min(self.speed, self.MAX_SPEED))
+            if speed > 0:
+                speed -= self.FRICTION
+            elif speed < 0:
+                speed += self.FRICTION
+            if abs(speed) < 0.3:
+                speed = 0
+        speed = max(self.MAX_REVERSE, min(speed, self.MAX_SPEED))
 
         # Steering flips in reverse, like a real car.
-        if abs(self.speed) > 0.5:
-            steer_dir = 1 if self.speed > 0 else -1
+        if abs(speed) > 0.5:
+            steer_dir = 1 if speed > 0 else -1
             if keys[pygame.K_a]:
-                self.angle += self.TURN_SPEED * steer_dir
+                angle += self.TURN_SPEED * steer_dir
             if keys[pygame.K_d]:
-                self.angle -= self.TURN_SPEED * steer_dir
+                angle -= self.TURN_SPEED * steer_dir
+        self.vp.speed[0], self.vp.angle[0] = speed, angle
 
-    def update(self, track: pygame.Surface) -> None:
-        old_center = list(self.center)
-        radians = math.radians(360 - self.angle)
-        self.position[0] += math.cos(radians) * self.speed
-        self.position[1] += math.sin(radians) * self.speed
-        self.update_center()
-        self.check_checkpoint(old_center, self.center)
+    def update(self) -> None:
+        """One frame of the world rules. No starvation: a human may take their time."""
+        self.vp.advance(self.track.wall_pixels, collisions=self.collisions, starvation=False)
+        self.vp.update_fitness()
+        self._sync()
 
-        self.refresh_corners_positions()
-        if self.collisions:
-            self.check_collision(track)
-        self.refresh_sensors(track)
+    def _sync(self) -> None:
+        vp = self.vp
+        self.vp.sync_to_cars([self.car], [0])
+        dist, hx, hy = self.raycast.compute(self.track.wall_pixels, vp.cx[:1], vp.cy[:1], vp.angle[:1])
+        self.car.sensors = [[(int(x), int(y)), int(d)] for x, y, d in zip(hx[0], hy[0], dist[0])]
 
 
 def main():
@@ -100,15 +125,12 @@ def main():
     minimap.set_track_surface(track.surface)
 
     checkpoints = loaded.checkpoints
-    spawn = loaded.start_pos
-    start_angle = loaded.start_angle
 
-    def new_car():
-        c = HumanCar(list(spawn), track, checkpoints, collisions=args.crash)
-        c.angle = start_angle
-        return c
+    def new_driver():
+        return HumanDriver(loaded, collisions=args.crash)
 
-    car = new_car()
+    driver = new_driver()
+    car = driver.car
 
     hud_font = pygame.font.SysFont(None, 36)
     label_fonts = {}   # checkpoint label font per pixel size (SysFont is slow to create)
@@ -133,13 +155,14 @@ def main():
                     zoom = min(4.0, zoom + 0.1)
                 elif event.button == 5:
                     zoom = max(min_zoom, zoom - 0.1)
-            elif event.type == pygame.KEYDOWN and event.key == pygame.K_r and not car.alive:
-                car = new_car()
+            elif event.type == pygame.KEYDOWN and event.key == pygame.K_r and not driver.alive:
+                driver = new_driver()
+                car = driver.car
 
         keys = pygame.key.get_pressed()
-        if car.alive:
-            car.handle_input(keys)
-            car.update(track.mask_surface)
+        if driver.alive:
+            driver.handle_input(keys)
+            driver.update()
 
         screen.fill((15, 15, 20))
 
@@ -161,7 +184,7 @@ def main():
         # 2. Checkpoints (next one highlighted)
         if checkpoints:
             font = label_font(max(10, int(14 * zoom)))
-            next_cp = car.current_checkpoint_index % len(checkpoints)
+            next_cp = driver.checkpoints_crossed % len(checkpoints)
             for i, cp in enumerate(checkpoints):
                 p1, p2 = w2s(cp[0], cp[1]), w2s(cp[2], cp[3])
                 color = (255, 255, 0) if i == next_cp else (0, 255, 0)
@@ -187,9 +210,9 @@ def main():
             "MANUAL DRIVING MODE",
             f"Track: {loaded.name}",
             "",
-            f"Speed: {car.speed:.1f} px/f",
-            f"Fitness: {car.get_reward():.1f}",
-            f"Checkpoints: {car.current_checkpoint_index}",
+            f"Speed: {driver.speed:.1f} px/f",
+            f"Fitness: {driver.fitness:.1f}",
+            f"Checkpoints: {driver.checkpoints_crossed}",
             "",
             f"STATUS: {'ALIVE' if car.alive else 'CRASHED'}",
             f"Collisions: {'ON' if args.crash else 'OFF (god mode)'}",

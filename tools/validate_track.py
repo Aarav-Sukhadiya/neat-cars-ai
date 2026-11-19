@@ -23,7 +23,7 @@ import numpy as np
 import pygame
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
-from src.render.car import Car  # noqa: E402
+from src.ai.vector_physics import box_corners, distance_to_segment  # noqa: E402
 from src.tracks import TRACK_CONFIG_PATH, TrackCatalog, TrackError, load_entry  # noqa: E402
 
 CONFIG_PATH = TRACK_CONFIG_PATH
@@ -57,9 +57,7 @@ def validate(key, entry):
     ang = loaded.start_angle
     r = math.radians(360 - ang)
     c, s = math.cos(r), math.sin(r)
-    hx, hy = Car.CAR_SIZE_X / 2, Car.CAR_SIZE_Y / 2
-    if any(_is_wall(wall, sx + dx * c - dy * s, sy + dx * s + dy * c)
-           for dx in (-hx, hx) for dy in (-hy, hy)):
+    if any(_is_wall(wall, x, y) for x, y in box_corners(sx, sy, ang)):
         errors.append(f"start pose {[sx, sy]} @ {ang} deg overlaps a wall (every car dies on frame 1)")
     clear = 0
     while clear < 2000 and not _is_wall(wall, sx + c * clear, sy + s * clear):
@@ -89,7 +87,7 @@ def validate(key, entry):
         if n > 2 and _segments_cross(cps[i], cps[j]):
             warnings.append(f"checkpoints {i} and {j} cross each other")
 
-    d0 = Car.distance_to_line((sx, sy), cps[0][:2], cps[0][2:])
+    d0 = distance_to_segment((sx, sy), cps[0][:2], cps[0][2:])
     if d0 > MAX_GAP:
         warnings.append(f"start is {d0:.0f}px from checkpoint 0")
     return errors, warnings

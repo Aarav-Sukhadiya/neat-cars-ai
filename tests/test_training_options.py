@@ -12,6 +12,7 @@ import pygame
 import pytest
 
 from src.ai.car_ai import CarAI
+from src.ai.vector_physics import pose_is_clear
 from src.render.engine import Engine
 from src.render.track import Track
 
@@ -239,7 +240,7 @@ def test_random_start_is_behind_a_random_checkpoint(workdir, capsys):
         heading = (math.cos(math.radians(360 - angle)), math.sin(math.radians(360 - angle)))
         to_cp = ((mid[0] - cx) / 40, (mid[1] - cy) / 40)
         assert heading[0] * to_cp[0] + heading[1] * to_cp[1] > 0.99       # facing the checkpoint
-        assert Engine._pose_is_clear(wall, cx, cy, angle, 40)
+        assert pose_is_clear(wall, cx, cy, angle, 40)
         firsts.add(k)
     assert len(firsts) > 5
 

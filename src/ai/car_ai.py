@@ -67,7 +67,7 @@ class CarAI:
         self.cars = []
         for _, genome in genomes:
             genome.fitness = 0
-            self.cars.append(Car(start_position, track, checkpoints=self.checkpoints, angle=start_angle))
+            self.cars.append(Car(start_position, angle=start_angle))
 
         self.remaining_cars = len(self.cars)
 
@@ -94,7 +94,9 @@ class CarAI:
         self._hit_x = np.zeros((n_cars, n_rays), dtype=np.float32)
         self._hit_y = np.zeros((n_cars, n_rays), dtype=np.float32)
 
-        self.vector_physics = VectorizedPhysics(self.cars, track.width, track.height, self.checkpoints)
+        angle = Car.DEFAULT_ANGLE if start_angle is None else start_angle
+        self.vector_physics = VectorizedPhysics([start_position] * n_cars, angle, track.width, track.height,
+                                                self.checkpoints)
 
     def get_sensors(self, i: int) -> list:
         """Sensor rays of car i from the latest frame: ``[[(hit_x, hit_y), distance], ...]``."""
@@ -153,7 +155,7 @@ class CarAI:
         vp.update_fitness()
 
         # 4. Sync state back to Car objects (rendering / stats).
-        vp.sync_to_cars(alive_indices)
+        vp.sync_to_cars(self.cars, alive_indices)
 
         # 5. Fitness of cars that survived this frame -> genomes.
         survived = vp.alive[alive_indices]

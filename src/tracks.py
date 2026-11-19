@@ -86,8 +86,8 @@ class LoadedTrack:
     @property
     def start_pos(self) -> list:
         """Top-left corner of the car box at the start (the physics convention)."""
-        from src.render.car import Car
-        return [self.start_centre[0] - Car.CAR_SIZE_X / 2, self.start_centre[1] - Car.CAR_SIZE_Y / 2]
+        from src.ai.vector_physics import CAR_SIZE_X, CAR_SIZE_Y
+        return [self.start_centre[0] - CAR_SIZE_X / 2, self.start_centre[1] - CAR_SIZE_Y / 2]
 
     @property
     def lap_scale(self) -> float:

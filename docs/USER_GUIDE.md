@@ -73,6 +73,8 @@ python main.py --track 2 --headless --infinite            # leave it overnight
 
 **In the window** the camera follows the current leader. You see numbered checkpoints (the start line is green), the leader's sensor rays, a minimap at the top-left, and a sidebar with the leader's network plus live stats: generation, cars alive, time left, best and median fitness, top speed and brain size.
 
+With `--reference-brain data/edited/fixed_brain.pkl`, the reference car drives the same track at the same time: it is the **gold car labelled REF** (gold sensor rays, a gold dot on the minimap), and the box at the bottom-left shows whether it is alive, its laps, checkpoints and speed. Press **F** to switch the camera between the best evolved car and the REF car. The REF car never changes and never affects the evolved cars.
+
 **In headless mode** the terminal shows the same live stats, the previous generation's results, and all-time records with the generation each was set in.
 
 ### Training brains that generalise

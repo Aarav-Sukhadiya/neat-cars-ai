@@ -135,6 +135,7 @@ class Engine:
         self.reference = load_brain(reference_brain)[0] if reference_brain else None
         self.reference_path = reference_brain
         self.last_reference = None        # {"gen": n, "tracks": {key: {laps, survived, ...}}}
+        self.follow_reference = False     # GUI: camera follows the reference car (F toggles)
         self.current_episode = None       # (index, count, LoadedTrack) of the running episode
         self.generation = 0               # generation being simulated (1-based)
 
@@ -213,6 +214,8 @@ class Engine:
         for event in pygame.event.get():
             if event.type == pygame.QUIT:
                 raise UserQuit()
+            if event.type == pygame.KEYDOWN and event.key == pygame.K_f and self.reference is not None:
+                self.follow_reference = not self.follow_reference
         return True
 
     def start_ai(self) -> None:
@@ -328,13 +331,16 @@ class Engine:
                      render: bool = True) -> EpisodeResult:
         """One episode on ``spec``, shown in the window / terminal unless ``render`` is False
         (held-out evaluation: nothing is drawn, the window only stays responsive)."""
+        companions = []
         if not render:
             observer = None if self.HEADLESS else EventPump(self)
         else:
             self._use_spec(spec)
             observer = TerminalDisplay(self) if self.HEADLESS else WindowDisplay(self)
+            if not self.HEADLESS and self.reference is not None:
+                companions = [self.reference]          # shown driving next to the population
         normalize = self.normalize_inputs
-        return run_episode(genomes, config, spec, start, observer=observer,
+        return run_episode(genomes, config, spec, start, observer=observer, companions=companions,
                            input_scale=(1.0 / Car.SENSORS_DRAW_DISTANCE) if normalize else None,
                            tie_rng=self.rng if normalize else None)
 

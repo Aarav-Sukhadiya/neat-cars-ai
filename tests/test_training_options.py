@@ -316,3 +316,24 @@ def test_reference_brain_is_driven_but_never_changes_the_population(workdir, cap
 def test_missing_reference_brain_is_a_clear_error(workdir):
     with pytest.raises(FileNotFoundError):
         Engine(NEAT_CONFIG, False, 1, headless=True, reference_brain="nope.pkl")
+
+
+def test_gui_shows_the_reference_car_and_f_toggles_the_camera(workdir, monkeypatch, capsys):
+    import pickle
+    from src.render import displays
+
+    pop, config = _population(8)
+    (workdir / "ref.pkl").write_bytes(pickle.dumps(next(iter(pop.population.values()))))
+    engine = Engine(NEAT_CONFIG, False, 1, headless=False, reference_brain=str(workdir / "ref.pkl"))
+    drawn = []
+    original = displays.WindowDisplay._draw_reference
+    monkeypatch.setattr(displays.WindowDisplay, "_draw_reference",
+                        lambda self, screen, cam, ref_ai: drawn.append(ref_ai) or original(self, screen, cam, ref_ai))
+    engine.population = pop
+    engine.run_simulation(list(pop.population.items()), config)
+    capsys.readouterr()
+    assert drawn and all(len(r.cars) == 1 for r in drawn)       # the gold REF car was drawn every frame
+    assert not engine.follow_reference
+    pygame.event.post(pygame.event.Event(pygame.KEYDOWN, key=pygame.K_f))
+    engine.handle_events()
+    assert engine.follow_reference

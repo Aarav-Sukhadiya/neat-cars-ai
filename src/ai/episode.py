@@ -6,8 +6,9 @@ printing to the terminal, or nothing) is up to an :class:`EpisodeObserver`; see
 ``src/render/displays.py`` for the window and terminal ones.
 """
 
-from dataclasses import dataclass
-from typing import List, NamedTuple, Optional
+import copy
+from dataclasses import dataclass, field
+from typing import List, NamedTuple, Optional, Sequence
 
 import neat
 import numpy as np
@@ -48,6 +49,7 @@ class Frame:
     frames_left: int
     max_frames: int
     median_fitness: float
+    companions: list = field(default_factory=list)   # one CarAI (one car) per companion genome
 
 
 class EpisodeObserver:
@@ -63,7 +65,8 @@ class EpisodeObserver:
 def run_episode(genomes: List, config: neat.Config, track: LoadedTrack,
                 start: Optional[StartPose] = None, *, max_frames: Optional[int] = None,
                 input_scale: Optional[float] = None, tie_rng: Optional[np.random.Generator] = None,
-                backend: Optional[str] = None, observer: Optional[EpisodeObserver] = None) -> EpisodeResult:
+                backend: Optional[str] = None, observer: Optional[EpisodeObserver] = None,
+                companions: Sequence = ()) -> EpisodeResult:
     """Drive one car per genome on ``track`` and return every car's outcome.
 
     Args:
@@ -72,6 +75,10 @@ def run_episode(genomes: List, config: neat.Config, track: LoadedTrack,
         max_frames: episode length (default: the track's ``max_frames``).
         input_scale, tie_rng, backend: passed to :class:`CarAI` (see :class:`~src.ai.brain.PopulationBrain`).
         observer: called after every frame the episode continues past.
+        companions: genomes driven alongside on the same track and start, for display only
+            (e.g. a fixed reference brain): each in its own :class:`CarAI` with raw inputs,
+            visible to the observer as ``Frame.companions``. They are not in the result, don't
+            keep the episode going, and can't change the population's fitness.
     """
     start = start or StartPose.of(track)
     max_frames = track.max_frames if max_frames is None else max_frames
@@ -81,12 +88,17 @@ def run_episode(genomes: List, config: neat.Config, track: LoadedTrack,
                    start_angle=start.angle, input_scale=input_scale, tie_rng=tie_rng, backend=backend)
     vp = car_ai.vector_physics
     n = len(car_ai.cars)
+    companion_ais = [CarAI([(-(k + 1), copy.deepcopy(g))], config, start.pos, track.track,
+                           checkpoints=start.checkpoints, start_angle=start.angle, backend=backend)
+                     for k, g in enumerate(companions)]
     observer.on_start(car_ai, track)
 
     frame = 0
     peak_median = 0.0
     while True:
         car_ai.compute(track.wall_pixels)
+        for companion in companion_ais:
+            companion.compute(track.wall_pixels)
         frame += 1
         frames_left = max(0, max_frames - frame)
         if car_ai.remaining_cars == 0 or frames_left <= 0:
@@ -94,7 +106,7 @@ def run_episode(genomes: List, config: neat.Config, track: LoadedTrack,
         # Each genome's fitness equals its car's max_fitness (frozen once it dies).
         median = float(np.median(vp.max_fitness.astype(np.float64))) if n else 0.0
         peak_median = max(peak_median, median)
-        observer.on_frame(Frame(car_ai, track, frame, frames_left, max_frames, median))
+        observer.on_frame(Frame(car_ai, track, frame, frames_left, max_frames, median, companion_ais))
 
     return EpisodeResult(
         fitness=vp.max_fitness.copy(), alive=vp.alive.copy(),

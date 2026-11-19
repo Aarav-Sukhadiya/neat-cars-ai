@@ -46,8 +46,10 @@ class Minimap:
         """Convert a world position to a minimap position."""
         return (int(pos[0] * self.scale_x), int(pos[1] * self.scale_y))
         
-    def draw(self, screen: pygame.Surface, cars: list, camera_rect: pygame.Rect, dest_pos: tuple[int, int]) -> None:
-        """Draw the minimap and blit it to the screen."""
+    def draw(self, screen: pygame.Surface, cars: list, camera_rect: pygame.Rect, dest_pos: tuple[int, int],
+             highlights=()) -> None:
+        """Draw the minimap and blit it to the screen. ``highlights``: ``[(world position, colour)]``
+        drawn as larger outlined dots on top of the cars (e.g. the reference car)."""
         if self.track_preview:
             self.surface.blit(self.track_preview, (0, 0))
         else:
@@ -65,6 +67,11 @@ class Minimap:
             color = Color.GREEN if car.alive else Color.RED
             pygame.draw.circle(self.surface, color, (mx, my), 2)
                 
+        for pos, color in highlights:
+            mx, my = self.world_to_minimap(pos)
+            pygame.draw.circle(self.surface, (0, 0, 0), (mx, my), 6)
+            pygame.draw.circle(self.surface, color, (mx, my), 4)
+
         # Draw a border around the minimap
         pygame.draw.rect(self.surface, Color.WHITE, (0, 0, self.width, self.height), 2)
                 

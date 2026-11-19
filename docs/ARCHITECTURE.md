@@ -22,7 +22,7 @@ main.py ──► Engine (src/render/engine.py)
               │    │    observer.on_frame(): WindowDisplay | TerminalDisplay | EventPump
               │    └─ EpisodeResult (per-car fitness, alive, distance, checkpoints)
               │
-              └─ _end_generation(): records, Hall of Fame, termination checks
+              └─ memory.end_generation(): records, Hall of Fame, termination   src/ai/run_memory.py
 ```
 
 ## Module map
@@ -32,7 +32,8 @@ main.py ──► Engine (src/render/engine.py)
 | `main.py` | CLI parsing and building the `Engine`. |
 | `play.py` | Manual driving mode: `HumanDriver`, analog keyboard handling plugged into the same world rules, hitbox and raycaster as training. |
 | `src/tracks.py` | The track catalog (`config/track_config.json`: id ↔ key, entry defaults, `register_track`) and `LoadedTrack` (images, mask, checkpoints, start pose, `wall_pixels`). Owns the wall rule. Used by training, `play.py` and the tools. |
-| `src/render/engine.py` | The NEAT run loop, per-generation stats, Hall of Fame, termination, GUI/terminal output. |
+| `src/render/engine.py` | The NEAT run loop: picks the tracks, runs each generation's episodes (multi-track fitness, random starts, held-out evaluation) and owns the window. |
+| `src/ai/run_memory.py` | A run's memory: all-time records, the stop decision (target survival, stagnation), the Hall of Fame and the run's files (`<data_dir>/hall_of_fame/<run key>.pkl`, `best_car_brain.pkl`, `validation/<run key>.csv`), all under one `data_dir`. |
 | `src/ai/episode.py` | `run_episode`: one episode of every genome on one track (frame loop, episode length, `EpisodeResult`), with an `EpisodeObserver` called between frames. |
 | `src/ai/car_ai.py` | The cars of one episode: builds the inference backend and steps every car one frame (`compute`). |
 | `src/ai/vector_physics.py` | The world rules for every car, AI or human (NumPy arrays): the 30×30 hitbox, movement, swept collisions, checkpoints, starvation, fitness, `pose_is_clear`. The control models plug in at `apply_actions` (AI) or by setting `speed`/`angle` before `advance` (human). |

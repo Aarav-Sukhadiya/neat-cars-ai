@@ -104,8 +104,9 @@ class TerminalDisplay(EpisodeObserver):
             f" Brain Size    : {len(nn.nodes) if nn else 0} Nodes / {len(nn.connections) if nn else 0} Conns",
             bar,
         ]
-        if e.prev_gen_stats:
-            p = e.prev_gen_stats
+        m = e.memory
+        if m.prev_gen:
+            p = m.prev_gen
             lines += [
                 f" PREVIOUS GENERATION (Gen {p['gen']})",
                 bar,
@@ -125,10 +126,10 @@ class TerminalDisplay(EpisodeObserver):
         lines += [
             " ALL-TIME RECORDS (Across Generations)",
             bar,
-            f" Highest Fitness      : {e.all_time_best_fitness[0]:,.1f} (Gen {e.all_time_best_fitness[1]})",
-            f" Highest Median Score : {e.all_time_best_median[0]:,.1f} (Gen {e.all_time_best_median[1]})",
-            f" Highest Survival Rate: {e.all_time_survival_rate[0]:.1f} % (Gen {e.all_time_survival_rate[1]})",
-            f" Highest Avg Speed    : {e.all_time_avg_speed[0]:,.1f} px/s (Gen {e.all_time_avg_speed[1]})",
+            f" Highest Fitness      : {m.best_fitness[0]:,.1f} (Gen {m.best_fitness[1]})",
+            f" Highest Median Score : {m.best_median[0]:,.1f} (Gen {m.best_median[1]})",
+            f" Highest Survival Rate: {m.survival_rate[0]:.1f} % (Gen {m.survival_rate[1]})",
+            f" Highest Avg Speed    : {m.avg_speed[0]:,.1f} px/s (Gen {m.avg_speed[1]})",
             bar,
         ]
         if os.name == "nt":

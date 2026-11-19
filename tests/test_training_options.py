@@ -80,7 +80,7 @@ def _capture_episodes(engine, monkeypatch):
 
 def test_multi_track_fitness_is_worst_track_lap_scaled_fitness(workdir, monkeypatch, capsys):
     engine = Engine(NEAT_CONFIG, False, 1, headless=True, train_track_ids=[0, 1])
-    assert engine.hall_of_fame_path == os.path.join("data", "hall_of_fame", "a+b.pkl")
+    assert engine.memory.hall_of_fame_path == os.path.join("data", "hall_of_fame", "a+b.pkl")
     calls = _capture_episodes(engine, monkeypatch)
     pop, config = _population()
     engine.population = pop
@@ -88,7 +88,7 @@ def test_multi_track_fitness_is_worst_track_lap_scaled_fitness(workdir, monkeypa
     engine.run_simulation(genomes, config)
     capsys.readouterr()
 
-    assert engine.generation == engine.prev_gen_stats["gen"] == 1   # one generation, two episodes
+    assert engine.generation == engine.memory.prev_gen["gen"] == 1   # one generation, two episodes
     assert [spec.key for spec, _, _ in calls] == ["a", "b"]
     (sa, _, ra), (sb, _, rb) = calls
     assert sa.lap_scale == 2000.0 and sb.lap_scale == 3000.0
@@ -98,8 +98,8 @@ def test_multi_track_fitness_is_worst_track_lap_scaled_fitness(workdir, monkeypa
     assert max(g.fitness for _, g in genomes) > 0
 
     both = ra.alive & rb.alive
-    assert engine.prev_gen_stats["survival_rate"] == pytest.approx(both.mean() * 100.0)
-    assert os.path.exists(engine.hall_of_fame_path)
+    assert engine.memory.prev_gen["survival_rate"] == pytest.approx(both.mean() * 100.0)
+    assert os.path.exists(engine.memory.hall_of_fame_path)
 
 
 def test_multi_track_gui_generation_renders(workdir, capsys):
@@ -162,7 +162,7 @@ def test_held_out_evaluation_logs_and_never_changes_fitness(workdir, monkeypatch
 
 def test_normalized_inputs_reach_the_networks(workdir, monkeypatch, capsys):
     engine = Engine(NEAT_CONFIG, False, 1, headless=True, normalize_inputs=True, seed=1)
-    assert engine.hall_of_fame_path.endswith("a__norm.pkl")
+    assert engine.memory.hall_of_fame_path.endswith("a__norm.pkl")
     seen = []
     from src.gpu import gpu_inference
     original = gpu_inference.GPUBatchInference.activate_all

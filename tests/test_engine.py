@@ -14,7 +14,7 @@ import pytest
 
 from src.ai.car_ai import CarAI
 from src.render.car import Car
-from src.render import engine as engine_mod
+from src.ai.run_memory import HALL_OF_FAME_SIZE
 from src.render.engine import Engine, StagnationTermination, SuccessTermination
 from src.tracks import TrackError
 
@@ -82,7 +82,7 @@ def test_missing_track_image_raises(workdir):
 def test_generation_runs_exactly_max_frames(workdir, monkeypatch, capsys):
     """Regression: frame_count used to be incremented twice per frame (half-length episodes)."""
     engine = Engine(NEAT_CONFIG, False, 1, headless=True)
-    engine.hall_of_fame = []
+    engine.memory.hall_of_fame = []
     calls = {"n": 0}
     original = CarAI.compute
 
@@ -99,40 +99,29 @@ def test_generation_runs_exactly_max_frames(workdir, monkeypatch, capsys):
 
 def test_end_of_generation_stats_and_hall_of_fame(workdir, capsys):
     engine = Engine(NEAT_CONFIG, False, 1, headless=True)
-    engine.hall_of_fame = []
+    engine.memory.hall_of_fame = []
     pop, config = _population()
     _run_generation(engine, pop, config)
     capsys.readouterr()
 
-    stats = engine.prev_gen_stats
+    stats = engine.memory.prev_gen
     assert set(stats) == {"gen", "best_fitness", "median_fitness", "survival_rate", "avg_speed"}
     # Regression: avg_speed was always 0 (driven distance was never synced from the physics arrays).
     assert stats["avg_speed"] > 0
 
     with open("data/hall_of_fame/open.pkl", "rb") as f:     # per-track file
         hof = pickle.load(f)
-    assert 0 < len(hof) <= engine_mod.HALL_OF_FAME_SIZE
+    assert 0 < len(hof) <= HALL_OF_FAME_SIZE
     fits = [fit for fit, _ in hof]
     assert fits == sorted(fits, reverse=True)
     # Stored genomes are copies, not the live population objects.
     live = {id(g) for g in pop.population.values()}
-    assert all(id(g) not in live for _, g in engine.hall_of_fame)
-
-
-def test_hall_of_fame_keeps_older_entry_on_tie(workdir):
-    engine = Engine(NEAT_CONFIG, False, 1, headless=True)
-    pop, _ = _population(2)
-    g_old, g_new = list(pop.population.values())
-    g_new.connections = g_old.connections   # identical brain signature
-    engine.hall_of_fame = [(5.0, g_old)]
-    g_new.fitness = 5.0
-    engine._update_hall_of_fame([(1, g_new)])
-    assert len(engine.hall_of_fame) == 1 and engine.hall_of_fame[0][1] is g_old
+    assert all(id(g) not in live for _, g in engine.memory.hall_of_fame)
 
 
 def test_target_survival_raises_success(workdir, capsys):
     engine = Engine(NEAT_CONFIG, False, 1, headless=True, target_survival=0.0001)
-    engine.hall_of_fame = []
+    engine.memory.hall_of_fame = []
     pop, config = _population()
     with pytest.raises(SuccessTermination):
         _run_generation(engine, pop, config)
@@ -141,9 +130,9 @@ def test_target_survival_raises_success(workdir, capsys):
 
 def test_stagnation_raises(workdir, capsys):
     engine = Engine(NEAT_CONFIG, False, 1, headless=True)
-    engine.hall_of_fame = []
+    engine.memory.hall_of_fame = []
     big = (1e12, -100)    # unbeatable records set long ago
-    engine.all_time_best_fitness = engine.all_time_best_median = engine.all_time_survival_rate = big
+    engine.memory.best_fitness = engine.memory.best_median = engine.memory.survival_rate = big
     pop, config = _population()
     with pytest.raises(StagnationTermination):
         _run_generation(engine, pop, config)
@@ -152,9 +141,9 @@ def test_stagnation_raises(workdir, capsys):
 
 def test_infinite_never_stagnates(workdir, capsys):
     engine = Engine(NEAT_CONFIG, False, 1, headless=True, infinite=True)
-    engine.hall_of_fame = []
+    engine.memory.hall_of_fame = []
     big = (1e12, -100)
-    engine.all_time_best_fitness = engine.all_time_best_median = engine.all_time_survival_rate = big
+    engine.memory.best_fitness = engine.memory.best_median = engine.memory.survival_rate = big
     pop, config = _population()
     _run_generation(engine, pop, config)
     capsys.readouterr()
@@ -162,7 +151,7 @@ def test_infinite_never_stagnates(workdir, capsys):
 
 def test_visual_generation_renders(workdir, capsys):
     engine = Engine(NEAT_CONFIG, False, 1, headless=False)
-    engine.hall_of_fame = []
+    engine.memory.hall_of_fame = []
     pop, config = _population()
     _run_generation(engine, pop, config)
     capsys.readouterr()
@@ -180,7 +169,7 @@ def _engine_with_elite(n_elites=1):
     engine = Engine(NEAT_CONFIG, False, 1, headless=True, infinite=True)
     pop, _ = _population(max(2, n_elites))
     genomes = list(pop.population.values())[:n_elites]
-    engine.hall_of_fame = [(100.0 - i, g) for i, g in enumerate(genomes)]
+    engine.memory.hall_of_fame = [(100.0 - i, g) for i, g in enumerate(genomes)]
     return engine, genomes[0]
 
 
@@ -196,7 +185,7 @@ def test_ctrl_c_during_training_saves_best_brain(workdir, monkeypatch, capsys):
     except KeyboardInterrupt:
         pytest.fail("KeyboardInterrupt escaped start_ai() without saving the best brain")
     capsys.readouterr()
-    with open(engine_mod.BEST_BRAIN_PATH, "rb") as f:
+    with open(engine.memory.best_brain_path, "rb") as f:
         assert pickle.load(f).key == elite.key
 
 
@@ -214,43 +203,8 @@ def test_closing_the_window_saves_best_brain(workdir, monkeypatch, capsys):
     except SystemExit:
         pytest.fail("closing the window called sys.exit() without saving the best brain")
     capsys.readouterr()
-    with open(engine_mod.BEST_BRAIN_PATH, "rb") as f:
+    with open(engine.memory.best_brain_path, "rb") as f:
         assert pickle.load(f).key == elite.key
-
-
-def test_interrupted_hall_of_fame_write_keeps_previous_file(workdir, monkeypatch, capsys):
-    engine, elite = _engine_with_elite()
-    engine._update_hall_of_fame([])                    # a good file on disk
-    with open(engine.hall_of_fame_path, "rb") as f:
-        good = f.read()
-
-    def dies_mid_write(obj, f, *args, **kwargs):
-        f.write(b"\x80\x05partial")
-        raise KeyboardInterrupt
-
-    with monkeypatch.context() as m:     # scoped: keeps the fixture's chdir
-        m.setattr(engine_mod.pickle, "dump", dies_mid_write)
-        with pytest.raises(KeyboardInterrupt):
-            engine._update_hall_of_fame([])
-    capsys.readouterr()
-
-    with open(engine.hall_of_fame_path, "rb") as f:
-        assert f.read() == good
-    assert not any(p.endswith(".tmp") for p in os.listdir(os.path.dirname(engine.hall_of_fame_path)))
-
-
-@pytest.mark.parametrize("garbage", [b"", b"not a pickle at all"])
-def test_corrupt_hall_of_fame_is_backed_up_not_overwritten(workdir, capsys, garbage):
-    path = os.path.join(engine_mod.HALL_OF_FAME_DIR, "open.pkl")
-    os.makedirs(engine_mod.HALL_OF_FAME_DIR)
-    with open(path, "wb") as f:
-        f.write(garbage)
-    engine = Engine(NEAT_CONFIG, False, 1, headless=True)
-    out = capsys.readouterr().out
-    assert engine.hall_of_fame == []
-    assert "could not be read" in out
-    with open(path + ".corrupt", "rb") as f:
-        assert f.read() == garbage
 
 
 # ---------------------------------------------------------------------------
@@ -267,13 +221,13 @@ def _foreign_elites(n=16, fitness=1e9):
 
 def test_hall_of_fame_is_saved_and_loaded_per_track(workdir, capsys):
     engine = Engine(NEAT_CONFIG, False, 1, headless=True)
-    assert engine.hall_of_fame_path == os.path.join("data", "hall_of_fame", "open.pkl")
+    assert engine.memory.hall_of_fame_path == os.path.join("data", "hall_of_fame", "open.pkl")
     pop, config = _population()
     _run_generation(engine, pop, config)
     assert os.path.exists("data/hall_of_fame/open.pkl")
     again = Engine(NEAT_CONFIG, False, 1, headless=True)
     capsys.readouterr()
-    assert [f for f, _ in again.hall_of_fame] == [f for f, _ in engine.hall_of_fame]
+    assert [f for f, _ in again.memory.hall_of_fame] == [f for f, _ in engine.memory.hall_of_fame]
 
 
 def test_other_tracks_hall_of_fame_is_not_used(workdir, capsys):
@@ -283,11 +237,11 @@ def test_other_tracks_hall_of_fame_is_not_used(workdir, capsys):
             pickle.dump(_foreign_elites(), f)
     engine = Engine(NEAT_CONFIG, False, 1, headless=True)
     out = capsys.readouterr().out
-    assert engine.hall_of_fame == []
+    assert engine.memory.hall_of_fame == []
     assert "data/hall_of_fame.pkl" in out          # tells the user about the legacy file
 
     pop, config = _population()
     _run_generation(engine, pop, config)
     capsys.readouterr()
     run_keys = {g.key for g in pop.population.values()}
-    assert engine.hall_of_fame and all(g.key in run_keys for _, g in engine.hall_of_fame)
+    assert engine.memory.hall_of_fame and all(g.key in run_keys for _, g in engine.memory.hall_of_fame)

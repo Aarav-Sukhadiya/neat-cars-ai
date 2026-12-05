@@ -110,6 +110,28 @@
                 1167
             ],
             "start_angle": 317
+        },
+        "gen_easy_7": {
+            "name": "Generated Easy 7",
+            "max_frames": 3600,
+            "image": "assets/tracks/gen_easy_7.png",
+            "checkpoints": "data/tracks/gen_easy_7.json",
+            "start_pos": [
+                2251,
+                1168
+            ],
+            "start_angle": 162
+        },
+        "gen_medium_8": {
+            "name": "Generated Medium 8",
+            "max_frames": 3600,
+            "image": "assets/tracks/gen_medium_8.png",
+            "checkpoints": "data/tracks/gen_medium_8.json",
+            "start_pos": [
+                2049,
+                2949
+            ],
+            "start_angle": 205
         }
     }
 }

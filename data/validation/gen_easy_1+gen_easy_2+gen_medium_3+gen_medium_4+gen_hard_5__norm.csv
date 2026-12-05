@@ -1,0 +1,9 @@
+generation,track,best_laps_top16,median_laps_top16,survival_pct
+1,massive_loop,0.918,0.055,0.0
+1,gen_hard_6,0.413,0.098,0.0
+1,massive_loop,0.178,0.062,0.0
+1,gen_hard_6,0.413,0.087,0.0
+1,massive_loop,0.384,0.062,0.0
+1,gen_hard_6,0.609,0.272,0.0
+5,massive_loop,0.178,0.068,0.0
+5,gen_hard_6,0.413,0.315,0.0
